@@ -1,0 +1,30 @@
+import os
+from dataclasses import dataclass
+
+from .base import Camera, Relay
+
+
+@dataclass
+class Hardware:
+    mode: str
+    grow_light: Relay
+    film_light: Relay
+    pump: Relay
+    camera: Camera
+
+
+def build_hardware() -> Hardware:
+    mode = os.getenv("GROWSHOOT_HARDWARE", "dummy")
+    if mode == "dummy":
+        from .dummy import DummyCamera, DummyRelay
+
+        return Hardware(
+            mode,
+            DummyRelay("grow_light"),
+            DummyRelay("film_light"),
+            DummyRelay("pump"),
+            DummyCamera(),
+        )
+    # Later: add hardware/real.py with GpioRelay (gpiozero) and SonyCamera (Sony SDK),
+    # then return them here when GROWSHOOT_HARDWARE=real.
+    raise ValueError(f"Unknown GROWSHOOT_HARDWARE mode: {mode}")

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GrowShoot</title>
+<style>
+  :root {
+    --bg: #eef2ee; --panel: #ffffff; --ink: #1b2a22; --muted: #5d6f64;
+    --line: #cfd9d1; --accent: #2f6b4a; --accent-ink: #ffffff;
+    --on: #e0a82e; --off: #b9c4bc; --bad: #b3372b; --bad-bg: #f8e4e1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121a15; --panel: #1b261f; --ink: #e4ede7; --muted: #92a69a;
+      --line: #2e3d33; --accent: #6fbf8e; --accent-ink: #0f1a13;
+      --on: #f0b93a; --off: #3a4a40; --bad: #f08a7e; --bad-bg: #3a1f1c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.9rem; letter-spacing: -0.02em; }
+  h2 { margin: 0 0 12px; font-size: 1.05rem; }
+  .conn { font-size: .9rem; color: var(--muted); }
+  .conn::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    background: var(--off); margin-right: 6px; }
+  .conn.ok::before { background: var(--accent); }
+  .conn.down { color: var(--bad); }
+  .conn.down::before { background: var(--bad); }
+  .grid { display: grid; gap: 16px; margin-top: 20px; grid-template-columns: 1fr; }
+  @media (min-width: 800px) { .grid { grid-template-columns: 300px 1fr; align-items: start; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .relays { display: grid; gap: 10px; margin-bottom: 16px; }
+  .relay { display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 8px; }
+  .relay .bulb { width: 18px; height: 18px; border-radius: 50%; background: var(--off); flex: none; }
+  .relay.on { border-color: var(--on); }
+  .relay.on .bulb { background: var(--on); box-shadow: 0 0 12px var(--on); }
+  .relay b { display: block; line-height: 1.2; }
+  .relay small { color: var(--muted); }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: .92rem; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  .error { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--bad-bg);
+    color: var(--bad); font-size: .92rem; }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 0 0 14px; padding: 14px 0 0; }
+  fieldset:first-of-type { border-top: 0; padding-top: 0; }
+  legend { font-weight: 600; padding: 0 8px 0 0; float: left; width: 100%; margin-bottom: 10px; }
+  .fields { clear: both; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  label { display: grid; gap: 4px; font-size: .88rem; color: var(--muted); }
+  label.check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: .95rem; }
+  input, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 10px; width: 100%; }
+  input[type=checkbox] { width: auto; accent-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  button { font: inherit; padding: 9px 16px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--accent); background: transparent; color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #msg { font-size: .9rem; color: var(--muted); }
+  #msg.bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>GrowShoot</h1>
+    <span id="conn" class="conn">Connecting…</span>
+  </header>
+
+  <div class="grid">
+    <section aria-labelledby="st">
+      <h2 id="st">System status</h2>
+      <div class="relays">
+        <div class="relay" id="r-grow_light"><span class="bulb"></span><div><b>Grow light</b><small>Off</small></div></div>
+        <div class="relay" id="r-film_light"><span class="bulb"></span><div><b>Film light</b><small>Off</small></div></div>
+        <div class="relay" id="r-pump"><span class="bulb"></span><div><b>Water pump</b><small>Off</small></div></div>
+      </div>
+      <dl>
+        <dt>Activity</dt><dd id="s-busy">–</dd>
+        <dt>Camera</dt><dd id="s-camera">–</dd>
+        <dt>Last photo</dt><dd id="s-photo">–</dd>
+        <dt>Last watering</dt><dd id="s-pump">–</dd>
+        <dt>Hardware</dt><dd id="s-hw">–</dd>
+        <dt>Uptime</dt><dd id="s-up">–</dd>
+      </dl>
+      <div id="s-err" class="error" hidden></div>
+    </section>
+
+    <section aria-labelledby="cf">
+      <h2 id="cf">Schedule and settings</h2>
+      <fieldset>
+        <legend>Grow light</legend>
+        <div class="fields">
+          <label class="check"><input type="checkbox" id="gl-enabled"> Enabled</label>
+          <label>Turns on <input type="time" id="gl-on"></label>
+          <label>Turns off <input type="time" id="gl-off"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Photos</legend>
+        <div class="fields">
+          <label class="check"><input type="checkbox" id="ph-enabled"> Enabled</label>
+          <label>Camera
+            <select id="ph-camera">
+              <option value="a7r5">Sony a7R V</option>
+              <option value="a7r6">Sony a7R VI</option>
+              <option value="a9_3">Sony a9 III</option>
+            </select>
+          </label>
+          <label>Every (minutes) <input type="number" id="ph-interval" min="1" max="1440"></label>
+          <label>Window starts <input type="time" id="ph-start"></label>
+          <label>Window ends <input type="time" id="ph-end"></label>
+          <label>Film light before shot (s) <input type="number" id="ph-lead" min="0" max="60"></label>
+          <label>Film light after shot (s) <input type="number" id="ph-tail" min="0" max="60"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Watering</legend>
+        <div class="fields">
+          <label class="check"><input type="checkbox" id="pu-enabled"> Enabled</label>
+          <label>Times (comma-separated) <input type="text" id="pu-times" placeholder="08:00, 18:00"></label>
+          <label>Run for (s, max 300) <input type="number" id="pu-run" min="1" max="300"></label>
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button class="primary" id="save">Save settings</button>
+        <button id="test-photo">Take photo now</button>
+        <button id="test-pump">Run pump now</button>
+        <span id="msg" role="status"></span>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (iso) => iso ? new Date(iso).toLocaleString() : "Never";
+const uptime = (s) => `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+
+async function api(path, opts) {
+  const res = await fetch("/api" + path, opts);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+function say(text, bad = false) {
+  $("msg").textContent = text;
+  $("msg").className = bad ? "bad" : "";
+}
+
+async function refreshStatus() {
+  try {
+    const s = await api("/status");
+    $("conn").textContent = "Connected";
+    $("conn").className = "conn ok";
+    for (const [name, on] of Object.entries(s.relays)) {
+      const el = $("r-" + name);
+      el.classList.toggle("on", on);
+      el.querySelector("small").textContent = on ? "On" : "Off";
+    }
+    $("s-busy").textContent = s.busy ? `Running ${s.busy}` : "Idle";
+    $("s-camera").textContent = s.camera;
+    $("s-photo").textContent = s.last_photo_path ? `${fmt(s.last_photo_at)}` : fmt(s.last_photo_at);
+    $("s-pump").textContent = fmt(s.last_pump_at);
+    $("s-hw").textContent = s.hardware_mode;
+    $("s-up").textContent = uptime(s.uptime_seconds);
+    $("s-err").hidden = !s.last_error;
+    $("s-err").textContent = s.last_error || "";
+  } catch {
+    $("conn").textContent = "Can't reach the API";
+    $("conn").className = "conn down";
+  }
+}
+
+function fillForm(c) {
+  $("gl-enabled").checked = c.grow_light.enabled;
+  $("gl-on").value = c.grow_light.on_time;
+  $("gl-off").value = c.grow_light.off_time;
+  $("ph-enabled").checked = c.photo.enabled;
+  $("ph-camera").value = c.photo.camera;
+  $("ph-interval").value = c.photo.interval_minutes;
+  $("ph-start").value = c.photo.window_start;
+  $("ph-end").value = c.photo.window_end;
+  $("ph-lead").value = c.photo.light_lead_seconds;
+  $("ph-tail").value = c.photo.light_tail_seconds;
+  $("pu-enabled").checked = c.pump.enabled;
+  $("pu-times").value = c.pump.times.join(", ");
+  $("pu-run").value = c.pump.run_seconds;
+}
+
+function readForm() {
+  return {
+    grow_light: { enabled: $("gl-enabled").checked, on_time: $("gl-on").value, off_time: $("gl-off").value },
+    photo: {
+      enabled: $("ph-enabled").checked, camera: $("ph-camera").value,
+      interval_minutes: +$("ph-interval").value,
+      window_start: $("ph-start").value, window_end: $("ph-end").value,
+      light_lead_seconds: +$("ph-lead").value, light_tail_seconds: +$("ph-tail").value,
+    },
+    pump: {
+      enabled: $("pu-enabled").checked,
+      times: $("pu-times").value.split(",").map((t) => t.trim()).filter(Boolean),
+      run_seconds: +$("pu-run").value,
+    },
+  };
+}
+
+$("save").onclick = async () => {
+  try {
+    await api("/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readForm()) });
+    say("Settings saved.");
+  } catch (e) { say("Couldn't save: check that times look like 08:00. " + e.message, true); }
+};
+
+for (const [id, path, label] of [["test-photo", "/actions/photo", "Photo started."], ["test-pump", "/actions/pump", "Pump finished."]]) {
+  $(id).onclick = async () => {
+    $(id).disabled = true;
+    say(label === "Photo started." ? "Taking photo…" : "Running pump…");
+    try { await api(path, { method: "POST" }); say(label.replace("started", "taken")); }
+    catch (e) { say(e.message, true); }
+    $(id).disabled = false;
+    refreshStatus();
+  };
+}
+
+api("/config").then(fillForm).catch(() => say("Couldn't load settings.", true));
+refreshStatus();
+setInterval(refreshStatus, 2000);
+</script>
+</body>
+</html>
