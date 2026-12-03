@@ -1,0 +1,23 @@
+{
+  "grow_light": {
+    "enabled": true,
+    "on_time": "06:00",
+    "off_time": "20:00"
+  },
+  "photo": {
+    "enabled": true,
+    "camera": "a7r5",
+    "interval_minutes": 1,
+    "window_start": "00:00",
+    "window_end": "23:59",
+    "light_lead_seconds": 4,
+    "light_tail_seconds": 3
+  },
+  "pump": {
+    "enabled": true,
+    "times": [
+      "08:00"
+    ],
+    "run_seconds": 10
+  }
+}
