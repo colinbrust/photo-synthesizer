@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from .config import Config, load_config, save_config
 from .hardware import build_hardware
 
-log = logging.getLogger("growshoot")
+log = logging.getLogger("photo_synthesizer")
 
 
 def _minutes(t: str) -> int:

@@ -14,7 +14,7 @@ class Hardware:
 
 
 def build_hardware() -> Hardware:
-    mode = os.getenv("GROWSHOOT_HARDWARE", "dummy")
+    mode = os.getenv("PHOTO_SYNTHESIZER_HARDWARE", "dummy")
     if mode == "dummy":
         from .dummy import DummyCamera, DummyRelay
 
@@ -26,5 +26,5 @@ def build_hardware() -> Hardware:
             DummyCamera(),
         )
     # Later: add hardware/real.py with GpioRelay (gpiozero) and SonyCamera (Sony SDK),
-    # then return them here when GROWSHOOT_HARDWARE=real.
-    raise ValueError(f"Unknown GROWSHOOT_HARDWARE mode: {mode}")
+    # then return them here when PHOTO_SYNTHESIZER_HARDWARE=real.
+    raise ValueError(f"Unknown PHOTO_SYNTHESIZER_HARDWARE mode: {mode}")

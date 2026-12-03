@@ -4,7 +4,7 @@ from datetime import datetime
 
 from .base import Camera, Relay
 
-log = logging.getLogger("growshoot.dummy")
+log = logging.getLogger("photo_synthesizer.dummy")
 
 
 class DummyRelay(Relay):

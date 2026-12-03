@@ -17,7 +17,7 @@ async def lifespan(app: FastAPI):
     await controller.stop()
 
 
-app = FastAPI(title="GrowShoot", lifespan=lifespan)
+app = FastAPI(title="Photo Synthesizer", lifespan=lifespan)
 STATIC = Path(__file__).parent / "static"
 
 
