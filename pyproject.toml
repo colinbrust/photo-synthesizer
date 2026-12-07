@@ -8,4 +8,5 @@ dependencies = [
     "fastapi[standard]>=0.162.5",
     "gpiozero>=2.0.1.post3",
     "lgpio>=0.2.2.0",
+    "pexpect>=4.9.0",
 ]
