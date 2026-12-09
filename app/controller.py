@@ -1,18 +1,28 @@
 import asyncio
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from . import config, db
+from . import config, db, timelapse
 from .config import SetupConfig
-from .hardware import MODE, build_hardware, take_photo
+from .hardware import MODE, Camera, RelayCamera, build_hardware
 
 log = logging.getLogger("photo_synthesizer")
+WATCH_SECONDS = 10  # how often to look for new photos on the FTP server
 
 
 def _minutes(t: str) -> int:
     h, m = t.split(":")
     return int(h) * 60 + int(m)
+
+
+def on_the_clock(now_min: int, interval_minutes: int) -> bool:
+    """True in the minutes a photo is due: every `interval_minutes`, counted from midnight.
+
+    So every 1 min = each minute, 15 min = :00, :15, :30, :45, 60 min = the top of each hour.
+    The schedule follows the clock, not when the settings were saved.
+    """
+    return now_min % interval_minutes == 0
 
 
 def in_window(now_min: int, start: str, end: str) -> bool:
@@ -37,11 +47,11 @@ class SetupController:
         self.id = setup_id
         self.config = cfg
         self.hw = build_hardware(cfg.pins)
+        self.camera = self._camera(cfg)
         self.busy: str | None = None
         self._lock = asyncio.Lock()
         self._task: asyncio.Task | None = None
-        # Restore from the activity log so a restart doesn't reset the schedule.
-        # Any photo attempt counts, so failures still wait for the next interval.
+        # Restore from the activity log so a restart in the same minute doesn't take a second photo.
         self.last_photo_at = db.last(setup_id, "photo")
         self.last_pump_at = db.last(setup_id, "pump", ok_only=True)
         self.last_error = db.last_error(setup_id)
@@ -49,6 +59,9 @@ class SetupController:
         # Don't water twice if we restart within the same minute as the last watering.
         last_pump_try = db.last(setup_id, "pump")
         self._pump_fired: set[str] = {f"{last_pump_try:%Y-%m-%d %H:%M}"} if last_pump_try else set()
+
+    def _camera(self, cfg: SetupConfig) -> Camera:
+        return RelayCamera(cfg.photo.camera, self.id, self.hw.focus, self.hw.shutter)
 
     # ---- lifecycle ----
     def start(self) -> None:
@@ -78,11 +91,10 @@ class SetupController:
             (self.hw.grow_light.on if want else self.hw.grow_light.off)()
 
         p = self.config.photo
-        if p.enabled and in_window(nm, p.window_start, p.window_end):
-            due = self.last_photo_at is None or now - self.last_photo_at >= timedelta(
-                minutes=p.interval_minutes
-            )
-            if due:
+        if p.enabled and in_window(nm, p.window_start, p.window_end) and on_the_clock(nm, p.interval_minutes):
+            # One photo per due minute: skip if we already tried this minute (also after a restart).
+            this_minute = now.replace(second=0, microsecond=0)
+            if self.last_photo_at is None or self.last_photo_at < this_minute:
                 asyncio.create_task(self.take_photo())
 
         pu = self.config.pump
@@ -93,12 +105,12 @@ class SetupController:
             asyncio.create_task(self.run_pump())
 
     # ---- actions (return False if another action is running) ----
-    def _log(self, kind: str, at: datetime, error: Exception | None) -> None:
+    def _log(self, kind: str, at: datetime, error: Exception | None, camera: str | None = None) -> None:
         if error:
             log.error("[%s] %s failed: %s", self.id, kind, error, exc_info=error)
         self.last_error = f"{kind}: {error}" if error else None
         try:
-            db.record(self.id, kind, at, ok=error is None, error=str(error) if error else None)
+            db.record(self.id, kind, at, ok=error is None, error=str(error) if error else None, camera=camera)
         except Exception:
             log.exception("[%s] couldn't write to the activity log", self.id)
 
@@ -108,17 +120,16 @@ class SetupController:
         async with self._lock:
             self.busy = "photo"
             p = self.config.photo
+            camera = self.camera
             started = datetime.now()
-            self.last_photo_at = started  # set on attempt so failures wait for next interval
+            self.last_photo_at = started  # set on attempt so a failure isn't retried until the next due minute
             error: Exception | None = None
             try:
                 if self.hw.shutter.pin is None:
                     raise RuntimeError("no GPIO pin set for the shutter")
                 self.hw.film_light.on()
                 await asyncio.sleep(p.light_lead_seconds)
-                await asyncio.to_thread(
-                    take_photo, self.hw.focus, self.hw.shutter, p.focus_seconds, p.press_seconds
-                )
+                await camera.capture(p.focus_seconds, p.press_seconds)
                 await asyncio.sleep(p.light_tail_seconds)
                 self.photo_count += 1
             except Exception as e:
@@ -126,7 +137,7 @@ class SetupController:
             finally:
                 self.hw.film_light.off()
                 self.busy = None
-            self._log("photo", started, error)
+            self._log("photo", started, error, camera=camera.id)
         return True
 
     async def run_pump(self) -> bool:
@@ -160,8 +171,10 @@ class SetupController:
                 self.hw = build_hardware(cfg.pins)
             except Exception:
                 self.hw = build_hardware(self.config.pins)  # put the old pins back
+                self.camera = self._camera(self.config)
                 raise
         self.config = cfg
+        self.camera = self._camera(cfg)
         config.save(self.id, cfg)
 
     def status(self) -> dict:
@@ -170,6 +183,7 @@ class SetupController:
             "id": self.id,
             "name": self.config.name,
             "busy": self.busy,
+            "camera": {"id": self.camera.id, "ftp": ftp.display(self.camera.ftp_folder) if (ftp := timelapse.ftp_server()) else None},
             "relays": {n: {"on": r.is_on, "pin": r.pin} for n, r in self.hw.relays().items()},
             "last_photo_at": iso(self.last_photo_at),
             "photo_count": self.photo_count,
@@ -179,21 +193,47 @@ class SetupController:
 
 
 class Manager:
-    """Holds every setup and makes sure no two setups share a GPIO pin."""
+    """Holds every setup, makes sure no two setups share a GPIO pin, and keeps each
+    camera's JPEGs in step with its FTP folder."""
 
     def __init__(self) -> None:
         self.started = time.time()
         self.setups: dict[str, SetupController] = {}
+        self._watchers: dict[str, timelapse.Watcher] = {}  # by camera id
+        self.ftp_errors: dict[str, str] = {}  # camera id -> last FTP error
+        self._watch_task: asyncio.Task | None = None
 
     def start(self) -> None:
+        log.info("Hardware mode: %s", MODE)
         db.init()
         for setup_id, cfg in config.load_all().items():
             self._check_pins(setup_id, cfg)
             self._add(setup_id, cfg)
+        self._watch_task = asyncio.create_task(self._watch_loop())
 
     async def stop(self) -> None:
+        if self._watch_task:
+            self._watch_task.cancel()
         for s in self.setups.values():
             await s.stop()
+
+    async def _watch_loop(self) -> None:
+        """Check every camera's FTP folder for new (or removed) JPEGs."""
+        while True:
+            server = timelapse.ftp_server()
+            cameras = {s.camera.ftp_folder for s in self.setups.values()}
+            self._watchers = {c: self._watchers.get(c) or timelapse.Watcher(c) for c in cameras}
+            for camera, watcher in list(self._watchers.items()):
+                if server is None:
+                    break
+                try:
+                    await asyncio.to_thread(watcher.poll, server)
+                    self.ftp_errors.pop(camera, None)
+                except Exception as e:
+                    if self.ftp_errors.get(camera) != str(e):
+                        log.warning("FTP check for %s failed: %s", camera, e)
+                    self.ftp_errors[camera] = str(e)
+            await asyncio.sleep(WATCH_SECONDS)
 
     def _add(self, setup_id: str, cfg: SetupConfig) -> SetupController:
         s = SetupController(setup_id, cfg)
@@ -238,5 +278,13 @@ class Manager:
             "now": datetime.now().isoformat(timespec="seconds"),
             "uptime_seconds": int(time.time() - self.started),
             "hardware_mode": MODE,
-            "setups": [s.status() for s in self.setups.values()],
+            "ftp_configured": timelapse.ftp_server() is not None,
+            "setups": [
+                {
+                    **s.status(),
+                    "jpegs": db.jpeg_stats(s.camera.ftp_folder),
+                    "ftp_error": self.ftp_errors.get(s.camera.ftp_folder),
+                }
+                for s in self.setups.values()
+            ],
         }

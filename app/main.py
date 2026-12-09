@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, timelapse
 from .config import GPIO_PINS, SetupConfig, SetupId
 from .controller import Busy, Manager, PinConflict, SetupController
 
@@ -102,6 +102,23 @@ async def action_pump(setup_id: SetupId):
     if not await s.run_pump():
         raise HTTPException(409, "This setup is busy")
     return s.status()
+
+
+@app.get("/api/setups/{setup_id}/jpegs")
+def setup_jpegs(setup_id: SetupId, after: int = Query(0, ge=0)):
+    """Every JPEG in the setup's camera folder on the FTP server, oldest first.
+    Pass after=<last id> to get only newer ones."""
+    return db.jpegs(_setup(setup_id).camera.ftp_folder, after)
+
+
+@app.get("/api/jpegs/{jpeg_id}/preview")
+def jpeg_preview(jpeg_id: int):
+    j = db.jpeg(jpeg_id)
+    path = timelapse.preview_path(j["camera"], j["path"]) if j else None
+    if not path or not path.exists():
+        raise HTTPException(404, "No preview for that photo")
+    # A preview never changes (a replaced photo gets a new id), so the browser can keep it.
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.get("/")

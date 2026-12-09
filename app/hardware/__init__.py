@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from ..config import OUTPUTS, Pins
 from .base import Relay
+from .camera import Camera, RelayCamera
 from .dummy import DummyRelay
 from .shutter import take_photo
 
@@ -49,4 +50,4 @@ def build_hardware(pins: Pins) -> Hardware:
     return Hardware(**relays)
 
 
-__all__ = ["MODE", "Hardware", "Relay", "build_hardware", "take_photo"]
+__all__ = ["MODE", "Camera", "Hardware", "Relay", "RelayCamera", "build_hardware", "take_photo"]

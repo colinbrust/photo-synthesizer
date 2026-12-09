@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install (or remove) Photo Synthesizer as a systemd service on the Pi.
 #
-#   ./deploy/install-service.sh              install, start, and enable on boot
+#   ./deploy/install-service.sh              install, start, and enable on boot (drives the real relays)
+#   ./deploy/install-service.sh --dummy      same, but in dummy mode: nothing is switched, actions are only logged
 #   ./deploy/install-service.sh --uninstall  stop and remove the service
 set -euo pipefail
 
@@ -9,6 +10,8 @@ NAME=photo-synthesizer
 UNIT=/etc/systemd/system/$NAME.service
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_AS="${SUDO_USER:-$USER}"
+HARDWARE=gpio
+[[ "${1:-}" == "--dummy" ]] && HARDWARE=dummy
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   sudo systemctl disable --now "$NAME" 2>/dev/null || true
@@ -37,7 +40,7 @@ echo "Installing Python dependencies…"
 (cd "$ROOT" && uv sync)
 
 echo "Writing $UNIT…"
-sed -e "s|{{USER}}|$RUN_AS|g" -e "s|{{ROOT}}|$ROOT|g" "$ROOT/deploy/$NAME.service" \
+sed -e "s|{{USER}}|$RUN_AS|g" -e "s|{{ROOT}}|$ROOT|g" -e "s|{{HARDWARE}}|$HARDWARE|g" "$ROOT/deploy/$NAME.service" \
   | sudo tee "$UNIT" >/dev/null
 
 sudo systemctl daemon-reload
@@ -46,7 +49,7 @@ sudo systemctl restart "$NAME"  # pick up code changes if it was already running
 
 cat <<EOF
 
-$NAME is running and will start on boot.
+$NAME is running in $HARDWARE mode and will start on boot.
   Open:     http://$(hostname).local:8000
   Status:   systemctl status $NAME
   Logs:     journalctl -u $NAME -f

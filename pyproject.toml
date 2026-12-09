@@ -9,4 +9,5 @@ dependencies = [
     "gpiozero>=2.0.1.post3",
     "lgpio>=0.2.2.0",
     "pexpect>=4.9.0",
+    "pillow>=12.3.0",
 ]

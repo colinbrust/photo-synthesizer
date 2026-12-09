@@ -11,11 +11,34 @@ from pydantic import BaseModel, Field, model_validator
 # Project folder. Override with PHOTO_SYNTHESIZER_HOME (handy for testing against a scratch folder).
 ROOT = Path(os.getenv("PHOTO_SYNTHESIZER_HOME") or Path(__file__).resolve().parent.parent)
 SETUPS_DIR = ROOT / "setups"
-LEGACY_CONFIG = ROOT / "config.json"
 DATA_DIR = ROOT / "data"
+
+
+def _load_env_file(path: Path) -> None:
+    """Read KEY=value lines from .env (kept out of git, for secrets like the FTP password).
+
+    Variables already set in the environment win.
+    """
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+_load_env_file(ROOT / ".env")
+
+# Where the cameras upload their photos, e.g. ftp://camera:secret@192.168.7.133
+# Each camera uploads into a folder named after its camera id.
+FTP_URL = os.getenv("PHOTO_SYNTHESIZER_FTP_URL", "")
 
 TimeStr = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 SetupId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
+# Short camera name like "a7rv". Also used as a folder name, so lowercase letters, digits and dashes only.
+CameraId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=32)]
 
 # Raspberry Pi BCM GPIO numbers that are safe to drive relays from.
 GPIO_PINS = list(range(2, 28))
@@ -54,6 +77,7 @@ class GrowLight(BaseModel):
 
 class Photo(BaseModel):
     enabled: bool = False
+    camera: CameraId = "camera"  # which camera this setup uses, e.g. "a7rv"
     interval_minutes: int = Field(60, ge=1, le=1440)
     window_start: TimeStr = "08:00"
     window_end: TimeStr = "18:00"
@@ -95,31 +119,12 @@ def new_setup_id(name: str) -> str:
 
 
 def load_all() -> dict[str, SetupConfig]:
+    """Every saved setup. Empty on a fresh start: setups are created from the web page."""
     SETUPS_DIR.mkdir(exist_ok=True)
-    setups = {
+    return {
         p.stem: SetupConfig.model_validate_json(p.read_text())
         for p in sorted(SETUPS_DIR.glob("*.json"))
     }
-    if not setups:
-        # First run: carry over the old single config.json if there is one.
-        cfg = (
-            SetupConfig.model_validate_json(LEGACY_CONFIG.read_text())
-            if LEGACY_CONFIG.exists()
-            else SetupConfig()
-        )
-        cfg.name = "Setup 1"
-        # Pins from examples/test_pins.py and examples/test_intervalometer.py.
-        cfg.pins = Pins(
-            grow_light=Output(pin=17),
-            film_light=Output(pin=27),
-            pump=Output(pin=22),
-            focus=Output(pin=5),
-            shutter=Output(pin=6, active_high=True),
-        )
-        setup_id = new_setup_id(cfg.name)
-        save(setup_id, cfg)
-        setups = {setup_id: cfg}
-    return setups
 
 
 def save(setup_id: str, cfg: SetupConfig) -> None:

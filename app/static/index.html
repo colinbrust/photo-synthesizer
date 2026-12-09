@@ -91,6 +91,26 @@
   button.danger { border-color: var(--bad); color: var(--bad); margin-left: auto; }
   button:disabled { opacity: .5; cursor: not-allowed; }
   #msg { font-size: .9rem; color: var(--muted); }
+
+  /* timelapse viewer */
+  section.wide { grid-column: 1 / -1; }
+  #tl-box summary { cursor: pointer; display: flex; align-items: baseline; gap: 10px; list-style: none; }
+  #tl-box summary::-webkit-details-marker { display: none; }
+  #tl-box summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+  #tl-box[open] summary::before { transform: rotate(90deg); }
+  #tl-box summary h2 { margin: 0; }
+  #tl-summary { font-size: .88rem; }
+  .tl-info { margin: 4px 0 12px; font-size: .88rem; color: var(--muted); overflow-wrap: anywhere; }
+  .tl-stage { position: relative; background: #0b0f0c; border-radius: 8px; aspect-ratio: 3 / 2;
+    display: grid; place-items: center; overflow: hidden; }
+  .tl-stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .tl-stage p { margin: 0; padding: 24px; color: #b9c4bc; text-align: center; font-size: .95rem; }
+  .tl-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+  .tl-controls input[type=range] { flex: 1; min-width: 160px; padding: 0; accent-color: var(--accent); background: none; border: 0; }
+  .tl-controls select { width: auto; padding: 6px 8px; }
+  .tl-controls label.check { font-size: .88rem; }
+  #tl-frame { font-size: .88rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 12ch; }
+  .empty-state { margin-top: 16px; }
   #msg.bad { color: var(--bad); }
 </style>
 </head>
@@ -103,12 +123,18 @@
 
   <nav class="tabs" role="tablist" id="tabs"></nav>
 
+  <section class="empty-state" id="empty" hidden>
+    <h2>No setups yet</h2>
+    <p class="muted">Click “+ New setup” above to add your first timelapse setup, then pick its GPIO pins and camera.</p>
+  </section>
+
   <div class="grid" id="panel" role="tabpanel" hidden>
     <section aria-labelledby="st">
       <h2 id="st">Status</h2>
       <div class="relays" id="relays"></div>
       <dl>
         <dt>Activity</dt><dd id="s-busy">–</dd>
+        <dt>Camera</dt><dd id="s-camera">–</dd>
         <dt>Photos taken</dt><dd id="s-count">–</dd>
         <dt>Last photo</dt><dd id="s-photo">–</dd>
         <dt>Last watering</dt><dd id="s-pump">–</dd>
@@ -149,7 +175,8 @@
         <legend>Photos</legend>
         <div class="fields">
           <label class="check"><input type="checkbox" id="ph-enabled"> Enabled</label>
-          <label>Every (minutes) <input type="number" id="ph-interval" min="1" max="1440"></label>
+          <label>Camera id <input type="text" id="ph-camera" maxlength="32" placeholder="a7rv" pattern="[a-z0-9][a-z0-9\-]*" title="Lowercase letters, numbers and dashes, e.g. a7rv"></label>
+          <label title="On the clock, counted from midnight: 15 = :00, :15, :30, :45; 60 = top of every hour">Every (minutes) <input type="number" id="ph-interval" min="1" max="1440"></label>
           <label>Window starts <input type="time" id="ph-start"></label>
           <label>Window ends <input type="time" id="ph-end"></label>
           <label>Film light before shot (s) <input type="number" id="ph-lead" min="0" max="60"></label>
@@ -173,6 +200,27 @@
         <button class="danger" id="delete">Delete setup</button>
       </div>
       <p><span id="msg" role="status"></span></p>
+    </section>
+
+    <section class="wide">
+      <details id="tl-box" open>
+        <summary><h2>Timelapse</h2> <span class="muted" id="tl-summary"></span></summary>
+        <p class="tl-info" id="tl-info">–</p>
+        <div class="tl-stage">
+          <img id="tl-img" alt="" hidden>
+          <p id="tl-empty">No photos yet.</p>
+        </div>
+        <div class="tl-controls">
+          <button id="tl-play" aria-label="Play">▶ Play</button>
+          <input type="range" id="tl-slider" min="0" max="0" value="0" aria-label="Frame">
+          <span id="tl-frame">0 / 0</span>
+          <label>Speed
+            <select id="tl-fps"><option value="4">4 fps</option><option value="12" selected>12 fps</option><option value="24">24 fps</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="tl-live" checked> Follow newest</label>
+        </div>
+        <div id="tl-err" class="error" hidden></div>
+      </details>
     </section>
   </div>
 </main>
@@ -229,6 +277,7 @@ function select(id) {
   say("");
   const s = setups.find((x) => x.id === id);
   $("panel").hidden = !s;
+  $("empty").hidden = setups.length > 0;
   if (s) fillForm(s.config);
   renderTabs();
   renderStatus();
@@ -299,6 +348,7 @@ function fillForm(c) {
   $("gl-on").value = c.grow_light.on_time;
   $("gl-off").value = c.grow_light.off_time;
   $("ph-enabled").checked = c.photo.enabled;
+  $("ph-camera").value = c.photo.camera;
   $("ph-interval").value = c.photo.interval_minutes;
   $("ph-start").value = c.photo.window_start;
   $("ph-end").value = c.photo.window_end;
@@ -318,6 +368,7 @@ function readForm() {
     grow_light: { enabled: $("gl-enabled").checked, on_time: $("gl-on").value, off_time: $("gl-off").value },
     photo: {
       enabled: $("ph-enabled").checked,
+      camera: $("ph-camera").value.trim(),
       interval_minutes: +$("ph-interval").value,
       window_start: $("ph-start").value, window_end: $("ph-end").value,
       light_lead_seconds: +$("ph-lead").value, light_tail_seconds: +$("ph-tail").value,
@@ -379,6 +430,8 @@ function renderStatus() {
   // Only re-fetch the history when something changed (a run started/finished, or a new error).
   const key = [s.id, s.busy, s.last_photo_at, s.last_pump_at, s.last_error].join("|");
   if (key !== eventsKey) { eventsKey = key; loadEvents(s.id); }
+  $("s-camera").textContent = s.camera.id;
+  $("s-camera").title = s.camera.ftp ? `Uploads to ${s.camera.ftp}` : "";
   $("s-count").textContent = s.photo_count;
   $("s-busy").textContent = s.busy ? `Running ${s.busy}` : "Idle";
   $("s-photo").textContent = fmt(s.last_photo_at);
@@ -387,26 +440,110 @@ function renderStatus() {
   $("s-up").textContent = uptime(lastStatus.uptime_seconds);
   $("s-err").hidden = !s.last_error;
   $("s-err").textContent = s.last_error || "";
+  renderTimelapse(s);
 }
 
-let eventsKey = null;
-async function loadEvents(id) {
-  let events;
-  try { events = await api(`/setups/${id}/events?limit=30`); } catch { return; }
-  if (id !== current) return;  // user switched tabs while this was loading
-  const KIND = { photo: "Photo", pump: "Watering" };
-  $("events").replaceChildren(...(events.length ? events.map((e) => {
-    const li = document.createElement("li");
-    const t = document.createElement("time");
-    t.dateTime = e.at;
-    t.textContent = new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-    const what = document.createElement("span");
-    what.textContent = e.ok ? `${KIND[e.kind]} ✓` : `${KIND[e.kind]} failed: ${e.error}`;
-    if (!e.ok) what.className = "bad";
-    li.append(t, what);
-    return li;
-  }) : [Object.assign(document.createElement("li"), { className: "muted", textContent: "No activity yet" })]));
+// ---- timelapse viewer ----
+// Frames are previews of every JPEG in the camera's FTP folder, in the order they arrived.
+// rows counts every JPEG fetched (including any whose preview failed), to compare with the server's count.
+const tl = { setup: null, camera: null, frames: [], firstId: null, lastId: 0, rows: 0, key: null, index: 0, playing: false, timer: null, loading: false };
+
+function resetViewer(setupId, camera) {
+  stopPlaying();
+  Object.assign(tl, { setup: setupId, camera, frames: [], firstId: null, lastId: 0, rows: 0, key: null, index: 0 });
+  showFrame(0);
 }
+
+function renderTimelapse(s) {
+  if (tl.setup !== s.id || tl.camera !== s.camera.id) resetViewer(s.id, s.camera.id);
+  const j = s.jpegs;
+  $("tl-summary").textContent = `${j.count} photo${j.count === 1 ? "" : "s"}`;
+  if (!lastStatus.ftp_configured) {
+    $("tl-info").textContent = "No FTP server set: add PHOTO_SYNTHESIZER_FTP_URL to the .env file and restart.";
+  } else {
+    $("tl-info").textContent = `Every JPEG in ${s.camera.ftp}` + (j.last_found_at ? ` · newest arrived ${fmt(j.last_found_at)}` : "");
+  }
+  $("tl-err").hidden = !s.ftp_error;
+  $("tl-err").textContent = s.ftp_error ? "Can't reach the FTP server: " + s.ftp_error : "";
+  const key = [j.count, j.first_id, j.last_id].join("|");
+  if (key !== tl.key) loadFrames(s.id, s.camera.id, j, key);
+}
+
+async function loadFrames(setupId, camera, stats, key) {
+  if (tl.loading) return;
+  tl.loading = true;
+  try {
+    // Photos were removed from the folder (e.g. emptied for a new timelapse): start over.
+    if (tl.rows && (stats.first_id !== tl.firstId || stats.count < tl.rows)) resetViewer(setupId, camera);
+    const photos = await api(`/setups/${setupId}/jpegs?after=${tl.lastId}`);
+    if (tl.setup !== setupId || tl.camera !== camera) return;  // switched setup meanwhile
+    const atEnd = tl.index >= tl.frames.length - 1;
+    for (const p of photos) {
+      if (!tl.rows) tl.firstId = p.id;
+      tl.lastId = p.id;
+      tl.rows++;
+      if (p.preview) tl.frames.push(p);
+    }
+    if (tl.rows < stats.count) { resetViewer(setupId, camera); return; }  // out of step: reload on the next refresh
+    tl.key = key;
+    // Jump to the newest photo when following, unless the user is playing or scrubbing back.
+    if ($("tl-live").checked && atEnd && !tl.playing) tl.index = tl.frames.length - 1;
+    showFrame(tl.index);
+  } catch { /* try again on the next status refresh */ }
+  finally { tl.loading = false; }
+}
+
+function showFrame(i) {
+  const n = tl.frames.length;
+  tl.index = Math.max(0, Math.min(i, n - 1));
+  $("tl-slider").max = Math.max(0, n - 1);
+  $("tl-slider").value = tl.index;
+  $("tl-frame").textContent = n ? `${tl.index + 1} / ${n}` : "0 / 0";
+  $("tl-img").hidden = !n;
+  $("tl-empty").hidden = !!n;
+  $("tl-play").disabled = n < 2;
+  if (!n) return;
+  const f = tl.frames[tl.index];
+  const src = `/api/jpegs/${f.id}/preview`;
+  if ($("tl-img").getAttribute("src") !== src) $("tl-img").src = src;
+  $("tl-img").alt = `${f.path}, taken ${fmt(f.modified || f.found_at)}`;
+  $("tl-img").title = $("tl-img").alt;
+}
+
+function stopPlaying() {
+  tl.playing = false;
+  clearTimeout(tl.timer);
+  $("tl-play").textContent = "▶ Play";
+}
+
+function step() {
+  if (!tl.playing) return;
+  const next = tl.index + 1 >= tl.frames.length ? 0 : tl.index + 1;
+  // Wait until the next frame has loaded, so playback doesn't flicker on a slow connection.
+  const img = new Image();
+  img.onload = img.onerror = () => {
+    if (!tl.playing) return;
+    showFrame(next);
+    tl.timer = setTimeout(step, 1000 / +$("tl-fps").value);
+  };
+  img.src = `/api/jpegs/${tl.frames[next].id}/preview`;
+}
+
+$("tl-play").onclick = () => {
+  if (tl.playing) return stopPlaying();
+  tl.playing = true;
+  $("tl-play").textContent = "❚❚ Pause";
+  if (tl.index >= tl.frames.length - 1) showFrame(0);  // start over from the first photo
+  step();
+};
+$("tl-slider").oninput = () => { stopPlaying(); showFrame(+$("tl-slider").value); };
+
+// Remember whether the viewer is collapsed.
+$("tl-box").open = localStorage.getItem("tl-open") !== "0";
+$("tl-box").ontoggle = () => {
+  localStorage.setItem("tl-open", $("tl-box").open ? "1" : "0");
+  if (!$("tl-box").open) stopPlaying();
+};
 
 async function refreshStatus() {
   try {
