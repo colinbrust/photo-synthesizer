@@ -3,8 +3,9 @@ import logging
 import time
 from datetime import datetime, timedelta
 
-from .config import Config, load_config, save_config
-from .hardware import build_hardware
+from . import config, db
+from .config import SetupConfig
+from .hardware import MODE, build_hardware, take_photo
 
 log = logging.getLogger("photo_synthesizer")
 
@@ -21,19 +22,33 @@ def in_window(now_min: int, start: str, end: str) -> bool:
     return s <= now_min < e if s < e else (now_min >= s or now_min < e)
 
 
-class Controller:
-    def __init__(self) -> None:
-        self.config: Config = load_config()
-        self.hw = build_hardware()
-        self.started = time.time()
+class Busy(Exception):
+    """The setup is in the middle of a photo or watering."""
+
+
+class PinConflict(ValueError):
+    pass
+
+
+class SetupController:
+    """Runs the schedule for one timelapse setup."""
+
+    def __init__(self, setup_id: str, cfg: SetupConfig) -> None:
+        self.id = setup_id
+        self.config = cfg
+        self.hw = build_hardware(cfg.pins)
         self.busy: str | None = None
-        self.last_photo_at: datetime | None = None
-        self.last_photo_path: str | None = None
-        self.last_pump_at: datetime | None = None
-        self.last_error: str | None = None
         self._lock = asyncio.Lock()
-        self._pump_fired: set[str] = set()
         self._task: asyncio.Task | None = None
+        # Restore from the activity log so a restart doesn't reset the schedule.
+        # Any photo attempt counts, so failures still wait for the next interval.
+        self.last_photo_at = db.last(setup_id, "photo")
+        self.last_pump_at = db.last(setup_id, "pump", ok_only=True)
+        self.last_error = db.last_error(setup_id)
+        self.photo_count = db.count(setup_id, "photo")
+        # Don't water twice if we restart within the same minute as the last watering.
+        last_pump_try = db.last(setup_id, "pump")
+        self._pump_fired: set[str] = {f"{last_pump_try:%Y-%m-%d %H:%M}"} if last_pump_try else set()
 
     # ---- lifecycle ----
     def start(self) -> None:
@@ -42,15 +57,14 @@ class Controller:
     async def stop(self) -> None:
         if self._task:
             self._task.cancel()
-        for relay in (self.hw.grow_light, self.hw.film_light, self.hw.pump):
-            relay.off()
+        self.hw.close()
 
     async def _loop(self) -> None:
         while True:
             try:
                 await self.tick()
             except Exception:
-                log.exception("tick failed")
+                log.exception("[%s] tick failed", self.id)
             await asyncio.sleep(1)
 
     # ---- scheduling ----
@@ -79,25 +93,40 @@ class Controller:
             asyncio.create_task(self.run_pump())
 
     # ---- actions (return False if another action is running) ----
+    def _log(self, kind: str, at: datetime, error: Exception | None) -> None:
+        if error:
+            log.error("[%s] %s failed: %s", self.id, kind, error, exc_info=error)
+        self.last_error = f"{kind}: {error}" if error else None
+        try:
+            db.record(self.id, kind, at, ok=error is None, error=str(error) if error else None)
+        except Exception:
+            log.exception("[%s] couldn't write to the activity log", self.id)
+
     async def take_photo(self) -> bool:
         if self._lock.locked():
             return False
         async with self._lock:
             self.busy = "photo"
             p = self.config.photo
-            self.last_photo_at = datetime.now()  # set on attempt so failures wait for next interval
+            started = datetime.now()
+            self.last_photo_at = started  # set on attempt so failures wait for next interval
+            error: Exception | None = None
             try:
+                if self.hw.shutter.pin is None:
+                    raise RuntimeError("no GPIO pin set for the shutter")
                 self.hw.film_light.on()
                 await asyncio.sleep(p.light_lead_seconds)
-                self.last_photo_path = await asyncio.to_thread(self.hw.camera.capture, p.camera)
+                await asyncio.to_thread(
+                    take_photo, self.hw.focus, self.hw.shutter, p.focus_seconds, p.press_seconds
+                )
                 await asyncio.sleep(p.light_tail_seconds)
-                self.last_error = None
+                self.photo_count += 1
             except Exception as e:
-                log.exception("photo failed")
-                self.last_error = f"photo: {e}"
+                error = e
             finally:
                 self.hw.film_light.off()
                 self.busy = None
+            self._log("photo", started, error)
         return True
 
     async def run_pump(self) -> bool:
@@ -105,39 +134,109 @@ class Controller:
             return False
         async with self._lock:
             self.busy = "pump"
+            started = datetime.now()
+            error: Exception | None = None
             try:
+                if self.hw.pump.pin is None:
+                    raise RuntimeError("no GPIO pin set for the pump")
                 self.hw.pump.on()
                 await asyncio.sleep(self.config.pump.run_seconds)
-                self.last_pump_at = datetime.now()
-                self.last_error = None
+                self.last_pump_at = started
             except Exception as e:
-                log.exception("pump failed")
-                self.last_error = f"pump: {e}"
+                error = e
             finally:
                 self.hw.pump.off()
                 self.busy = None
+            self._log("pump", started, error)
         return True
 
-    # ---- api helpers ----
-    def set_config(self, cfg: Config) -> None:
+    # ---- config ----
+    def apply_config(self, cfg: SetupConfig) -> None:
+        if cfg.pins != self.config.pins:
+            if self.busy:
+                raise Busy()
+            self.hw.close()
+            try:
+                self.hw = build_hardware(cfg.pins)
+            except Exception:
+                self.hw = build_hardware(self.config.pins)  # put the old pins back
+                raise
         self.config = cfg
-        save_config(cfg)
+        config.save(self.id, cfg)
 
     def status(self) -> dict:
         iso = lambda d: d.isoformat(timespec="seconds") if d else None
         return {
-            "now": iso(datetime.now()),
-            "uptime_seconds": int(time.time() - self.started),
-            "hardware_mode": self.hw.mode,
+            "id": self.id,
+            "name": self.config.name,
             "busy": self.busy,
-            "camera": self.config.photo.camera,
-            "relays": {
-                "grow_light": self.hw.grow_light.is_on,
-                "film_light": self.hw.film_light.is_on,
-                "pump": self.hw.pump.is_on,
-            },
+            "relays": {n: {"on": r.is_on, "pin": r.pin} for n, r in self.hw.relays().items()},
             "last_photo_at": iso(self.last_photo_at),
-            "last_photo_path": self.last_photo_path,
+            "photo_count": self.photo_count,
             "last_pump_at": iso(self.last_pump_at),
             "last_error": self.last_error,
+        }
+
+
+class Manager:
+    """Holds every setup and makes sure no two setups share a GPIO pin."""
+
+    def __init__(self) -> None:
+        self.started = time.time()
+        self.setups: dict[str, SetupController] = {}
+
+    def start(self) -> None:
+        db.init()
+        for setup_id, cfg in config.load_all().items():
+            self._check_pins(setup_id, cfg)
+            self._add(setup_id, cfg)
+
+    async def stop(self) -> None:
+        for s in self.setups.values():
+            await s.stop()
+
+    def _add(self, setup_id: str, cfg: SetupConfig) -> SetupController:
+        s = SetupController(setup_id, cfg)
+        self.setups[setup_id] = s
+        s.start()
+        return s
+
+    def _check_pins(self, setup_id: str, cfg: SetupConfig) -> None:
+        for other in self.setups.values():
+            if other.id == setup_id:
+                continue
+            for pin, output in cfg.pins.used().items():
+                if pin in other.config.pins.used():
+                    label = output.replace("_", " ")
+                    raise PinConflict(f"GPIO {pin} ({label}) is already used by “{other.config.name}”")
+
+    def get(self, setup_id: str) -> SetupController:
+        return self.setups[setup_id]  # KeyError -> 404 in the API
+
+    def create(self, name: str) -> SetupController:
+        cfg = SetupConfig(name=name)  # starts with no pins connected, so it can't clash
+        setup_id = config.new_setup_id(name)
+        config.save(setup_id, cfg)
+        return self._add(setup_id, cfg)
+
+    def update(self, setup_id: str, cfg: SetupConfig) -> None:
+        s = self.get(setup_id)
+        self._check_pins(setup_id, cfg)
+        s.apply_config(cfg)
+
+    async def delete(self, setup_id: str) -> None:
+        s = self.get(setup_id)
+        if s.busy:
+            raise Busy()
+        await s.stop()
+        del self.setups[setup_id]
+        config.delete(setup_id)
+        db.delete_setup(setup_id)  # a new setup with the same name mustn't inherit this history
+
+    def overview(self) -> dict:
+        return {
+            "now": datetime.now().isoformat(timespec="seconds"),
+            "uptime_seconds": int(time.time() - self.started),
+            "hardware_mode": MODE,
+            "setups": [s.status() for s in self.setups.values()],
         }

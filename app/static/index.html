@@ -20,7 +20,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 16px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; }
-  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
   header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   h1 { margin: 0; font-size: 1.9rem; letter-spacing: -0.02em; }
   h2 { margin: 0 0 12px; font-size: 1.05rem; }
@@ -30,24 +30,45 @@
   .conn.ok::before { background: var(--accent); }
   .conn.down { color: var(--bad); }
   .conn.down::before { background: var(--bad); }
-  .grid { display: grid; gap: 16px; margin-top: 20px; grid-template-columns: 1fr; }
-  @media (min-width: 800px) { .grid { grid-template-columns: 300px 1fr; align-items: start; } }
+
+  /* tabs */
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 20px; border-bottom: 1px solid var(--line); }
+  .tab { border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: transparent;
+    color: var(--muted); padding: 9px 16px; margin-bottom: -1px; display: flex; align-items: center; gap: 8px; }
+  .tab[aria-selected=true] { background: var(--panel); border-color: var(--line); color: var(--ink); font-weight: 600; }
+  .tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--off); }
+  .tab .dot.busy { background: var(--on); }
+  .tab .dot.err { background: var(--bad); }
+  .tab.add { color: var(--accent); }
+
+  .grid { display: grid; gap: 16px; margin-top: 16px; grid-template-columns: 1fr; }
+  @media (min-width: 820px) { .grid { grid-template-columns: 300px 1fr; align-items: start; } }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
-  .relays { display: grid; gap: 10px; margin-bottom: 16px; }
-  .relay { display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  .relays { display: grid; gap: 8px; margin-bottom: 16px; }
+  .relay { display: flex; align-items: center; gap: 12px; padding: 10px 12px;
     border: 1px solid var(--line); border-radius: 8px; }
-  .relay .bulb { width: 18px; height: 18px; border-radius: 50%; background: var(--off); flex: none; }
+  .relay .bulb { width: 16px; height: 16px; border-radius: 50%; background: var(--off); flex: none; }
   .relay.on { border-color: var(--on); }
   .relay.on .bulb { background: var(--on); box-shadow: 0 0 12px var(--on); }
+  .relay.nc { opacity: .55; }
   .relay b { display: block; line-height: 1.2; }
   .relay small { color: var(--muted); }
   dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: .92rem; }
   dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  h2.sub { margin-top: 20px; font-size: .95rem; }
+  .events { list-style: none; margin: 0; padding: 0; font-size: .88rem; max-height: 280px; overflow-y: auto; }
+  .events li { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; padding: 5px 0;
+    border-top: 1px solid var(--line); }
+  .events li:first-child { border-top: 0; }
+  .events time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .events .bad { color: var(--bad); }
+  .muted { color: var(--muted); }
   .error { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--bad-bg);
     color: var(--bad); font-size: .92rem; }
   fieldset { border: 0; border-top: 1px solid var(--line); margin: 0 0 14px; padding: 14px 0 0; }
   fieldset:first-of-type { border-top: 0; padding-top: 0; }
   legend { font-weight: 600; padding: 0 8px 0 0; float: left; width: 100%; margin-bottom: 10px; }
+  .hint { clear: both; margin: 0 0 10px; font-size: .85rem; color: var(--muted); }
   .fields { clear: both; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   label { display: grid; gap: 4px; font-size: .88rem; color: var(--muted); }
   label.check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: .95rem; }
@@ -55,10 +76,19 @@
     border-radius: 6px; padding: 8px 10px; width: 100%; }
   input[type=checkbox] { width: auto; accent-color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* pin table */
+  table.pins { clear: both; width: 100%; border-collapse: collapse; font-size: .92rem; }
+  .pins th { text-align: left; font-weight: 500; color: var(--muted); padding: 0 8px 6px 0; }
+  .pins td { padding: 4px 8px 4px 0; vertical-align: middle; }
+  .pins td:first-child { white-space: nowrap; }
+  .pins select { min-width: 180px; }
+
   .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
   button { font: inherit; padding: 9px 16px; border-radius: 6px; cursor: pointer;
     border: 1px solid var(--accent); background: transparent; color: var(--accent); }
   button.primary { background: var(--accent); color: var(--accent-ink); }
+  button.danger { border-color: var(--bad); color: var(--bad); margin-left: auto; }
   button:disabled { opacity: .5; cursor: not-allowed; }
   #msg { font-size: .9rem; color: var(--muted); }
   #msg.bad { color: var(--bad); }
@@ -71,27 +101,42 @@
     <span id="conn" class="conn">Connecting…</span>
   </header>
 
-  <div class="grid">
+  <nav class="tabs" role="tablist" id="tabs"></nav>
+
+  <div class="grid" id="panel" role="tabpanel" hidden>
     <section aria-labelledby="st">
-      <h2 id="st">System status</h2>
-      <div class="relays">
-        <div class="relay" id="r-grow_light"><span class="bulb"></span><div><b>Grow light</b><small>Off</small></div></div>
-        <div class="relay" id="r-film_light"><span class="bulb"></span><div><b>Film light</b><small>Off</small></div></div>
-        <div class="relay" id="r-pump"><span class="bulb"></span><div><b>Water pump</b><small>Off</small></div></div>
-      </div>
+      <h2 id="st">Status</h2>
+      <div class="relays" id="relays"></div>
       <dl>
         <dt>Activity</dt><dd id="s-busy">–</dd>
-        <dt>Camera</dt><dd id="s-camera">–</dd>
+        <dt>Photos taken</dt><dd id="s-count">–</dd>
         <dt>Last photo</dt><dd id="s-photo">–</dd>
         <dt>Last watering</dt><dd id="s-pump">–</dd>
         <dt>Hardware</dt><dd id="s-hw">–</dd>
         <dt>Uptime</dt><dd id="s-up">–</dd>
       </dl>
       <div id="s-err" class="error" hidden></div>
+      <h2 class="sub">Recent activity</h2>
+      <ol class="events" id="events"><li class="muted">No activity yet</li></ol>
     </section>
 
     <section aria-labelledby="cf">
-      <h2 id="cf">Schedule and settings</h2>
+      <h2 id="cf">Settings</h2>
+      <fieldset>
+        <legend>Setup</legend>
+        <div class="fields">
+          <label>Name <input type="text" id="name" maxlength="40"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>GPIO pins</legend>
+        <p class="hint">Pick the Pi pin (BCM number) each relay is wired to. Pins used by another setup are greyed out.
+          Tick “Low trigger” if the relay switches on when the pin goes LOW (most relay boards do).</p>
+        <table class="pins">
+          <thead><tr><th>Output</th><th>Pin</th><th>Low trigger</th></tr></thead>
+          <tbody id="pins"></tbody>
+        </table>
+      </fieldset>
       <fieldset>
         <legend>Grow light</legend>
         <div class="fields">
@@ -104,18 +149,13 @@
         <legend>Photos</legend>
         <div class="fields">
           <label class="check"><input type="checkbox" id="ph-enabled"> Enabled</label>
-          <label>Camera
-            <select id="ph-camera">
-              <option value="a7r5">Sony a7R V</option>
-              <option value="a7r6">Sony a7R VI</option>
-              <option value="a9_3">Sony a9 III</option>
-            </select>
-          </label>
           <label>Every (minutes) <input type="number" id="ph-interval" min="1" max="1440"></label>
           <label>Window starts <input type="time" id="ph-start"></label>
           <label>Window ends <input type="time" id="ph-end"></label>
           <label>Film light before shot (s) <input type="number" id="ph-lead" min="0" max="60"></label>
           <label>Film light after shot (s) <input type="number" id="ph-tail" min="0" max="60"></label>
+          <label>Focus time (s) <input type="number" id="ph-focus" min="0" max="10" step="0.1"></label>
+          <label>Shutter press (s) <input type="number" id="ph-press" min="0.1" max="10" step="0.1"></label>
         </div>
       </fieldset>
       <fieldset>
@@ -130,8 +170,9 @@
         <button class="primary" id="save">Save settings</button>
         <button id="test-photo">Take photo now</button>
         <button id="test-pump">Run pump now</button>
-        <span id="msg" role="status"></span>
+        <button class="danger" id="delete">Delete setup</button>
       </div>
+      <p><span id="msg" role="status"></span></p>
     </section>
   </div>
 </main>
@@ -140,12 +181,20 @@
 const $ = (id) => document.getElementById(id);
 const fmt = (iso) => iso ? new Date(iso).toLocaleString() : "Never";
 const uptime = (s) => `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+const OUTPUTS = { grow_light: "Grow light", film_light: "Film light", pump: "Water pump", focus: "Focus (half-press)", shutter: "Shutter" };
 
-async function api(path, opts) {
+let setups = [];      // [{id, config}]
+let gpioPins = [];
+let current = null;   // selected setup id
+let lastStatus = null;
+
+async function api(path, opts = {}) {
+  if (opts.body) opts.headers = { "Content-Type": "application/json" };
   const res = await fetch("/api" + path, opts);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
+    const d = body.detail;
+    throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).join("; ") : `Request failed (${res.status})`);
   }
   return res.json();
 }
@@ -155,41 +204,108 @@ function say(text, bad = false) {
   $("msg").className = bad ? "bad" : "";
 }
 
-async function refreshStatus() {
-  try {
-    const s = await api("/status");
-    $("conn").textContent = "Connected";
-    $("conn").className = "conn ok";
-    for (const [name, on] of Object.entries(s.relays)) {
-      const el = $("r-" + name);
-      el.classList.toggle("on", on);
-      el.querySelector("small").textContent = on ? "On" : "Off";
-    }
-    $("s-busy").textContent = s.busy ? `Running ${s.busy}` : "Idle";
-    $("s-camera").textContent = s.camera;
-    $("s-photo").textContent = s.last_photo_path ? `${fmt(s.last_photo_at)}` : fmt(s.last_photo_at);
-    $("s-pump").textContent = fmt(s.last_pump_at);
-    $("s-hw").textContent = s.hardware_mode;
-    $("s-up").textContent = uptime(s.uptime_seconds);
-    $("s-err").hidden = !s.last_error;
-    $("s-err").textContent = s.last_error || "";
-  } catch {
-    $("conn").textContent = "Can't reach the API";
-    $("conn").className = "conn down";
-  }
+// ---- tabs ----
+function renderTabs() {
+  const st = Object.fromEntries((lastStatus?.setups || []).map((s) => [s.id, s]));
+  $("tabs").replaceChildren(
+    ...setups.map(({ id, config }) => {
+      const b = document.createElement("button");
+      b.className = "tab";
+      b.role = "tab";
+      b.setAttribute("aria-selected", id === current);
+      const dot = document.createElement("span");
+      dot.className = "dot" + (st[id]?.last_error ? " err" : st[id]?.busy ? " busy" : "");
+      b.append(dot, config.name);
+      b.onclick = () => select(id);
+      return b;
+    }),
+    Object.assign(document.createElement("button"), { className: "tab add", textContent: "+ New setup", onclick: addSetup }),
+  );
 }
 
+function select(id) {
+  current = id;
+  location.hash = id;
+  say("");
+  const s = setups.find((x) => x.id === id);
+  $("panel").hidden = !s;
+  if (s) fillForm(s.config);
+  renderTabs();
+  renderStatus();
+}
+
+async function loadSetups(selectId) {
+  const data = await api("/setups");
+  setups = data.setups;
+  gpioPins = data.gpio_pins;
+  const want = selectId || current || location.hash.slice(1);
+  select(setups.some((s) => s.id === want) ? want : setups[0]?.id);
+}
+
+async function addSetup() {
+  const name = prompt("Name for the new setup:", `Setup ${setups.length + 1}`);
+  if (!name?.trim()) return;
+  try {
+    const s = await api("/setups", { method: "POST", body: JSON.stringify({ name: name.trim() }) });
+    await loadSetups(s.id);
+    say("Setup created. Pick its GPIO pins below, then save.");
+  } catch (e) { alert("Couldn't create setup: " + e.message); }
+}
+
+// ---- pins ----
+function pinsUsedElsewhere() {
+  const used = {};
+  for (const { id, config } of setups) {
+    if (id === current) continue;
+    for (const [out, o] of Object.entries(config.pins)) if (o.pin != null) used[o.pin] = `${config.name}: ${OUTPUTS[out]}`;
+  }
+  return used;
+}
+
+function renderPins(pins) {
+  const used = pinsUsedElsewhere();
+  $("pins").replaceChildren(...Object.entries(OUTPUTS).map(([key, label]) => {
+    const tr = document.createElement("tr");
+    const sel = document.createElement("select");
+    sel.id = "pin-" + key;
+    sel.setAttribute("aria-label", label + " pin");
+    sel.add(new Option("Not connected", ""));
+    for (const p of gpioPins) {
+      const opt = new Option(used[p] ? `GPIO ${p} (in ${used[p]})` : `GPIO ${p}`, p);
+      opt.disabled = !!used[p];
+      sel.add(opt);
+    }
+    sel.value = pins[key].pin ?? "";
+    const low = Object.assign(document.createElement("input"), { type: "checkbox", id: "low-" + key, checked: !pins[key].active_high });
+    low.setAttribute("aria-label", label + " low trigger");
+    const td = (...kids) => { const c = document.createElement("td"); c.append(...kids); return c; };
+    tr.append(td(label), td(sel), td(low));
+    return tr;
+  }));
+}
+
+function readPins() {
+  return Object.fromEntries(Object.keys(OUTPUTS).map((k) => {
+    const v = $("pin-" + k).value;
+    return [k, { pin: v === "" ? null : +v, active_high: !$("low-" + k).checked }];
+  }));
+}
+
+// ---- form ----
 function fillForm(c) {
+  $("name").value = c.name;
+  renderPins(c.pins);
   $("gl-enabled").checked = c.grow_light.enabled;
   $("gl-on").value = c.grow_light.on_time;
   $("gl-off").value = c.grow_light.off_time;
   $("ph-enabled").checked = c.photo.enabled;
-  $("ph-camera").value = c.photo.camera;
   $("ph-interval").value = c.photo.interval_minutes;
   $("ph-start").value = c.photo.window_start;
   $("ph-end").value = c.photo.window_end;
   $("ph-lead").value = c.photo.light_lead_seconds;
   $("ph-tail").value = c.photo.light_tail_seconds;
+  $("ph-focus").value = c.photo.focus_seconds;
+  $("ph-press").value = c.photo.press_seconds;
   $("pu-enabled").checked = c.pump.enabled;
   $("pu-times").value = c.pump.times.join(", ");
   $("pu-run").value = c.pump.run_seconds;
@@ -197,12 +313,15 @@ function fillForm(c) {
 
 function readForm() {
   return {
+    name: $("name").value.trim(),
+    pins: readPins(),
     grow_light: { enabled: $("gl-enabled").checked, on_time: $("gl-on").value, off_time: $("gl-off").value },
     photo: {
-      enabled: $("ph-enabled").checked, camera: $("ph-camera").value,
+      enabled: $("ph-enabled").checked,
       interval_minutes: +$("ph-interval").value,
       window_start: $("ph-start").value, window_end: $("ph-end").value,
       light_lead_seconds: +$("ph-lead").value, light_tail_seconds: +$("ph-tail").value,
+      focus_seconds: +$("ph-focus").value, press_seconds: +$("ph-press").value,
     },
     pump: {
       enabled: $("pu-enabled").checked,
@@ -214,23 +333,95 @@ function readForm() {
 
 $("save").onclick = async () => {
   try {
-    await api("/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readForm()) });
+    await api(`/setups/${current}`, { method: "PUT", body: JSON.stringify(readForm()) });
+    await loadSetups(current);
     say("Settings saved.");
-  } catch (e) { say("Couldn't save: check that times look like 08:00. " + e.message, true); }
+  } catch (e) { say("Couldn't save: " + e.message, true); }
 };
 
-for (const [id, path, label] of [["test-photo", "/actions/photo", "Photo started."], ["test-pump", "/actions/pump", "Pump finished."]]) {
+$("delete").onclick = async () => {
+  const s = setups.find((x) => x.id === current);
+  if (!confirm(`Delete “${s.config.name}”? Its settings file will be removed.`)) return;
+  try {
+    await api(`/setups/${current}`, { method: "DELETE" });
+    current = null;
+    await loadSetups();
+  } catch (e) { say(e.message, true); }
+};
+
+for (const [id, action, working, done] of [
+  ["test-photo", "photo", "Taking photo…", "Photo taken."],
+  ["test-pump", "pump", "Running pump…", "Pump finished."],
+]) {
   $(id).onclick = async () => {
     $(id).disabled = true;
-    say(label === "Photo started." ? "Taking photo…" : "Running pump…");
-    try { await api(path, { method: "POST" }); say(label.replace("started", "taken")); }
+    say(working);
+    try { await api(`/setups/${current}/actions/${action}`, { method: "POST" }); say(done); }
     catch (e) { say(e.message, true); }
     $(id).disabled = false;
     refreshStatus();
   };
 }
 
-api("/config").then(fillForm).catch(() => say("Couldn't load settings.", true));
+// ---- status ----
+function renderStatus() {
+  const s = lastStatus?.setups.find((x) => x.id === current);
+  if (!s) return;
+  $("relays").replaceChildren(...Object.entries(OUTPUTS).map(([key, label]) => {
+    const r = s.relays[key];
+    const div = document.createElement("div");
+    div.className = "relay" + (r.on ? " on" : "") + (r.pin == null ? " nc" : "");
+    div.innerHTML = `<span class="bulb"></span><div><b></b><small></small></div>`;
+    div.querySelector("b").textContent = label;
+    div.querySelector("small").textContent = r.pin == null ? "Not connected" : `${r.on ? "On" : "Off"} · GPIO ${r.pin}`;
+    return div;
+  }));
+  // Only re-fetch the history when something changed (a run started/finished, or a new error).
+  const key = [s.id, s.busy, s.last_photo_at, s.last_pump_at, s.last_error].join("|");
+  if (key !== eventsKey) { eventsKey = key; loadEvents(s.id); }
+  $("s-count").textContent = s.photo_count;
+  $("s-busy").textContent = s.busy ? `Running ${s.busy}` : "Idle";
+  $("s-photo").textContent = fmt(s.last_photo_at);
+  $("s-pump").textContent = fmt(s.last_pump_at);
+  $("s-hw").textContent = lastStatus.hardware_mode;
+  $("s-up").textContent = uptime(lastStatus.uptime_seconds);
+  $("s-err").hidden = !s.last_error;
+  $("s-err").textContent = s.last_error || "";
+}
+
+let eventsKey = null;
+async function loadEvents(id) {
+  let events;
+  try { events = await api(`/setups/${id}/events?limit=30`); } catch { return; }
+  if (id !== current) return;  // user switched tabs while this was loading
+  const KIND = { photo: "Photo", pump: "Watering" };
+  $("events").replaceChildren(...(events.length ? events.map((e) => {
+    const li = document.createElement("li");
+    const t = document.createElement("time");
+    t.dateTime = e.at;
+    t.textContent = new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const what = document.createElement("span");
+    what.textContent = e.ok ? `${KIND[e.kind]} ✓` : `${KIND[e.kind]} failed: ${e.error}`;
+    if (!e.ok) what.className = "bad";
+    li.append(t, what);
+    return li;
+  }) : [Object.assign(document.createElement("li"), { className: "muted", textContent: "No activity yet" })]));
+}
+
+async function refreshStatus() {
+  try {
+    lastStatus = await api("/status");
+    $("conn").textContent = "Connected";
+    $("conn").className = "conn ok";
+    renderTabs();
+    renderStatus();
+  } catch {
+    $("conn").textContent = "Can't reach the API";
+    $("conn").className = "conn down";
+  }
+}
+
+loadSetups().catch(() => say("Couldn't load setups.", true));
 refreshStatus();
 setInterval(refreshStatus, 2000);
 </script>

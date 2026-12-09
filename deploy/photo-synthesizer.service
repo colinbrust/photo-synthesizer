@@ -1,0 +1,19 @@
+# Template: deploy/install-service.sh fills in {{USER}} and {{ROOT}}.
+[Unit]
+Description=Photo Synthesizer (timelapse lights, camera and pump)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User={{USER}}
+WorkingDirectory={{ROOT}}
+Environment=PHOTO_SYNTHESIZER_HARDWARE=gpio
+Environment=PYTHONUNBUFFERED=1
+ExecStart={{ROOT}}/.venv/bin/python main.py
+# On stop, systemd sends SIGTERM; the app's shutdown hook turns every relay off.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

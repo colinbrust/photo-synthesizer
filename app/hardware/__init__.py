@@ -1,30 +1,52 @@
 import os
 from dataclasses import dataclass
 
-from .base import Camera, Relay
+from ..config import OUTPUTS, Pins
+from .base import Relay
+from .dummy import DummyRelay
+from .shutter import take_photo
+
+MODE = os.getenv("PHOTO_SYNTHESIZER_HARDWARE", "dummy")  # "dummy" or "gpio"
+if MODE not in ("dummy", "gpio"):
+    raise ValueError(f"Unknown PHOTO_SYNTHESIZER_HARDWARE mode: {MODE}")
 
 
 @dataclass
 class Hardware:
-    mode: str
     grow_light: Relay
     film_light: Relay
     pump: Relay
-    camera: Camera
+    focus: Relay
+    shutter: Relay
+
+    def relays(self) -> dict[str, Relay]:
+        return {name: getattr(self, name) for name in OUTPUTS}
+
+    def close(self) -> None:
+        for relay in self.relays().values():
+            relay.off()
+            relay.close()
 
 
-def build_hardware() -> Hardware:
-    mode = os.getenv("PHOTO_SYNTHESIZER_HARDWARE", "dummy")
-    if mode == "dummy":
-        from .dummy import DummyCamera, DummyRelay
+def _relay(name: str, pin: int | None, active_high: bool) -> Relay:
+    if MODE == "gpio" and pin is not None:
+        from .gpio import GpioRelay  # only import gpiozero on the Pi
 
-        return Hardware(
-            mode,
-            DummyRelay("grow_light"),
-            DummyRelay("film_light"),
-            DummyRelay("pump"),
-            DummyCamera(),
-        )
-    # Later: add hardware/real.py with GpioRelay (gpiozero) and SonyCamera (Sony SDK),
-    # then return them here when PHOTO_SYNTHESIZER_HARDWARE=real.
-    raise ValueError(f"Unknown PHOTO_SYNTHESIZER_HARDWARE mode: {mode}")
+        return GpioRelay(name, pin, active_high)
+    return DummyRelay(name, pin)
+
+
+def build_hardware(pins: Pins) -> Hardware:
+    relays: dict[str, Relay] = {}
+    try:
+        for n in OUTPUTS:
+            out = getattr(pins, n)
+            relays[n] = _relay(n, out.pin, out.active_high)
+    except Exception:
+        for r in relays.values():  # free the pins we already grabbed
+            r.close()
+        raise
+    return Hardware(**relays)
+
+
+__all__ = ["MODE", "Hardware", "Relay", "build_hardware", "take_photo"]

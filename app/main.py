@@ -1,54 +1,107 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
-from .config import Config
-from .controller import Controller
+from . import db
+from .config import GPIO_PINS, SetupConfig, SetupId
+from .controller import Busy, Manager, PinConflict, SetupController
 
-controller = Controller()
+logging.basicConfig(level=logging.INFO)
+manager = Manager()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    controller.start()
+    manager.start()
     yield
-    await controller.stop()
+    await manager.stop()
 
 
 app = FastAPI(title="Photo Synthesizer", lifespan=lifespan)
 STATIC = Path(__file__).parent / "static"
 
 
+def _setup(setup_id: str) -> SetupController:
+    try:
+        return manager.get(setup_id)
+    except KeyError:
+        raise HTTPException(404, "No setup with that id")
+
+
+class NewSetup(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+
 @app.get("/api/status")
 def get_status():
-    return controller.status()
+    """Live status of every setup."""
+    return manager.overview()
 
 
-@app.get("/api/config")
-def get_config():
-    return controller.config
+@app.get("/api/setups")
+def list_setups():
+    """Every setup's config, plus the GPIO pins you can pick from."""
+    return {
+        "gpio_pins": GPIO_PINS,
+        "setups": [{"id": s.id, "config": s.config} for s in manager.setups.values()],
+    }
 
 
-@app.put("/api/config")
-def put_config(cfg: Config):
-    controller.set_config(cfg)
+@app.post("/api/setups")
+async def create_setup(body: NewSetup):
+    s = manager.create(body.name)
+    return {"id": s.id, "config": s.config}
+
+
+@app.put("/api/setups/{setup_id}")
+def update_setup(setup_id: SetupId, cfg: SetupConfig):
+    _setup(setup_id)
+    try:
+        manager.update(setup_id, cfg)
+    except PinConflict as e:
+        raise HTTPException(409, str(e))
+    except Busy:
+        raise HTTPException(409, "Wait for the current photo or watering to finish before changing pins")
+    except Exception as e:  # e.g. the pin is held by another program
+        raise HTTPException(500, f"Couldn't set up the pins: {e}")
     return cfg
 
 
-@app.post("/api/actions/photo")
-async def action_photo():
-    if not await controller.take_photo():
-        raise HTTPException(409, "System is busy")
-    return controller.status()
+@app.delete("/api/setups/{setup_id}")
+async def delete_setup(setup_id: SetupId):
+    _setup(setup_id)
+    try:
+        await manager.delete(setup_id)
+    except Busy:
+        raise HTTPException(409, "Wait for the current photo or watering to finish")
+    return {"deleted": setup_id}
 
 
-@app.post("/api/actions/pump")
-async def action_pump():
-    if not await controller.run_pump():
-        raise HTTPException(409, "System is busy")
-    return controller.status()
+@app.get("/api/setups/{setup_id}/events")
+def setup_events(setup_id: SetupId, limit: int = Query(20, ge=1, le=500)):
+    """Most recent photos and waterings for one setup, newest first."""
+    _setup(setup_id)
+    return db.recent(setup_id, limit)
+
+
+@app.post("/api/setups/{setup_id}/actions/photo")
+async def action_photo(setup_id: SetupId):
+    s = _setup(setup_id)
+    if not await s.take_photo():
+        raise HTTPException(409, "This setup is busy")
+    return s.status()
+
+
+@app.post("/api/setups/{setup_id}/actions/pump")
+async def action_pump(setup_id: SetupId):
+    s = _setup(setup_id)
+    if not await s.run_pump():
+        raise HTTPException(409, "This setup is busy")
+    return s.status()
 
 
 @app.get("/")

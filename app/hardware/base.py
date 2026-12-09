@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 
 class Relay(ABC):
     name: str
+    pin: int | None
 
     @abstractmethod
     def on(self) -> None: ...
@@ -14,8 +15,5 @@ class Relay(ABC):
     @abstractmethod
     def is_on(self) -> bool: ...
 
-
-class Camera(ABC):
-    @abstractmethod
-    def capture(self, model: str) -> str:
-        """Take a photo with the given camera model; return the saved file path."""
+    def close(self) -> None:
+        """Release the GPIO pin. Called when a setup is deleted or its pins change."""
