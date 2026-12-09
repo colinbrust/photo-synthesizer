@@ -226,3 +226,7 @@ __marimo__/
 
 # Photo Synthesizer activity log
 data/
+
+# Old setups and history moved aside by main.py --reset
+backups/
+.env.example
