@@ -1,7 +1,7 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from ..config import OUTPUTS, Pins
+from ..wiring import Line, Wiring
 from .base import Relay
 from .camera import Camera, RelayCamera
 from .dummy import DummyRelay
@@ -13,41 +13,53 @@ if MODE not in ("dummy", "gpio"):
 
 
 @dataclass
-class Hardware:
-    grow_light: Relay
-    film_light: Relay
-    pump: Relay
+class CameraRelays:
     focus: Relay
     shutter: Relay
 
-    def relays(self) -> dict[str, Relay]:
-        return {name: getattr(self, name) for name in OUTPUTS}
+
+@dataclass
+class Rig:
+    """Every relay in wiring.json, claimed once at startup and shared out to the setups."""
+
+    cameras: dict[str, CameraRelays] = field(default_factory=dict)
+    grow_lights: dict[str, Relay] = field(default_factory=dict)
+    film_lights: dict[str, Relay] = field(default_factory=dict)
+    pump: Relay | None = None
+
+    def relays(self) -> list[Relay]:
+        out = [r for c in self.cameras.values() for r in (c.focus, c.shutter)]
+        out += [*self.grow_lights.values(), *self.film_lights.values()]
+        return out + ([self.pump] if self.pump else [])
 
     def close(self) -> None:
-        for relay in self.relays().values():
+        for relay in self.relays():
             relay.off()
             relay.close()
 
 
-def _relay(name: str, pin: int | None, active_high: bool) -> Relay:
-    if MODE == "gpio" and pin is not None:
+def _relay(name: str, line: Line) -> Relay:
+    if MODE == "gpio":
         from .gpio import GpioRelay  # only import gpiozero on the Pi
 
-        return GpioRelay(name, pin, active_high)
-    return DummyRelay(name, pin)
+        return GpioRelay(name, line.gpio, line.active_high)
+    return DummyRelay(name, line.gpio)
 
 
-def build_hardware(pins: Pins) -> Hardware:
-    relays: dict[str, Relay] = {}
+def build_rig(wiring: Wiring) -> Rig:
+    rig = Rig()
     try:
-        for n in OUTPUTS:
-            out = getattr(pins, n)
-            relays[n] = _relay(n, out.pin, out.active_high)
+        for cam, c in wiring.cameras.items():
+            rig.cameras[cam] = CameraRelays(_relay(f"{cam} focus", c.focus), _relay(f"{cam} shutter", c.shutter))
+        for name, line in wiring.grow_lights.items():
+            rig.grow_lights[name] = _relay(name, line)
+        for name, line in wiring.film_lights.items():
+            rig.film_lights[name] = _relay(name, line)
+        rig.pump = _relay("pump", wiring.pump)
     except Exception:
-        for r in relays.values():  # free the pins we already grabbed
-            r.close()
+        rig.close()  # free the pins we already grabbed
         raise
-    return Hardware(**relays)
+    return rig
 
 
-__all__ = ["MODE", "Camera", "Hardware", "Relay", "RelayCamera", "build_hardware", "take_photo"]
+__all__ = ["MODE", "Camera", "CameraRelays", "Relay", "RelayCamera", "Rig", "build_rig", "take_photo"]

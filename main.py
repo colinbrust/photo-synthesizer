@@ -20,19 +20,19 @@ import uvicorn
 
 
 def reset(yes: bool) -> None:
-    """Move every setup and all history (setups/ and data/) into backups/<time>/.
+    """Move every setup, the pump settings and all history (setups/, pump.json, data/) into backups/<time>/.
 
-    The next start begins with no setups. .env (the FTP login) is kept.
+    The next start begins with no setups. .env (the FTP login) and wiring.json are kept.
     Stop the service first, or it will keep running with the old setups.
     """
-    from app.config import DATA_DIR, ROOT, SETUPS_DIR
+    from app.config import DATA_DIR, PUMP_PATH, ROOT, SETUPS_DIR
 
-    targets = [p for p in (SETUPS_DIR, DATA_DIR) if p.exists()]
+    targets = [p for p in (SETUPS_DIR, DATA_DIR, PUMP_PATH) if p.exists()]
     if not targets:
         print("Nothing to reset: there are no setups or history yet.")
         return
     dest = ROOT / "backups" / datetime.now().strftime("reset-%Y%m%d-%H%M%S")
-    names = " and ".join(f"{p.name}/" for p in targets)
+    names = ", ".join(p.name + ("/" if p.is_dir() else "") for p in targets)
     if not yes:
         answer = input(f"Move {names} to {dest.relative_to(ROOT)}/ and start from scratch? [y/N] ")
         if answer.strip().lower() not in ("y", "yes"):

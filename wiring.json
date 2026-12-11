@@ -1,0 +1,106 @@
+{
+  "about": "What each relay is wired to. GPIO = BCM number, header_pin = physical pin on the 40-pin header. Relays are low-trigger (on when the pin is LOW) unless active_high is true. Camera shutters are kept off GPIO 2-8, which sit HIGH while the Pi boots. Restart the app after editing.",
+  "cameras": {
+    "camera_1": {
+      "focus": {
+        "gpio": 14,
+        "header_pin": 8
+      },
+      "shutter": {
+        "gpio": 15,
+        "header_pin": 10,
+        "active_high": true
+      }
+    },
+    "camera_2": {
+      "focus": {
+        "gpio": 17,
+        "header_pin": 11
+      },
+      "shutter": {
+        "gpio": 18,
+        "header_pin": 12,
+        "active_high": true
+      }
+    },
+    "camera_3": {
+      "focus": {
+        "gpio": 27,
+        "header_pin": 13
+      },
+      "shutter": {
+        "gpio": 22,
+        "header_pin": 15,
+        "active_high": true
+      }
+    }
+  },
+  "grow_lights": {
+    "grow_light_1": {
+      "gpio": 2,
+      "header_pin": 3
+    },
+    "grow_light_2": {
+      "gpio": 3,
+      "header_pin": 5
+    },
+    "grow_light_3": {
+      "gpio": 4,
+      "header_pin": 7
+    }
+  },
+  "film_lights": {
+    "film_light_1_1": {
+      "gpio": 23,
+      "header_pin": 16
+    },
+    "film_light_1_2": {
+      "gpio": 24,
+      "header_pin": 18
+    },
+    "film_light_1_3": {
+      "gpio": 10,
+      "header_pin": 19
+    },
+    "film_light_1_4": {
+      "gpio": 9,
+      "header_pin": 21
+    },
+    "film_light_2_1": {
+      "gpio": 25,
+      "header_pin": 22
+    },
+    "film_light_2_2": {
+      "gpio": 11,
+      "header_pin": 23
+    },
+    "film_light_2_3": {
+      "gpio": 8,
+      "header_pin": 24
+    },
+    "film_light_2_4": {
+      "gpio": 7,
+      "header_pin": 26
+    },
+    "film_light_3_1": {
+      "gpio": 5,
+      "header_pin": 29
+    },
+    "film_light_3_2": {
+      "gpio": 6,
+      "header_pin": 31
+    },
+    "film_light_3_3": {
+      "gpio": 12,
+      "header_pin": 32
+    },
+    "film_light_3_4": {
+      "gpio": 13,
+      "header_pin": 33
+    }
+  },
+  "pump": {
+    "gpio": 19,
+    "header_pin": 35
+  }
+}

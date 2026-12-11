@@ -6,7 +6,9 @@ import re
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .wiring import MAX_FILM_LIGHTS, old_film_light_id
 
 # Project folder. Override with PHOTO_SYNTHESIZER_HOME (handy for testing against a scratch folder).
 ROOT = Path(os.getenv("PHOTO_SYNTHESIZER_HOME") or Path(__file__).resolve().parent.parent)
@@ -40,32 +42,28 @@ SetupId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
 # Short camera name like "a7rv". Also used as a folder name, so lowercase letters, digits and dashes only.
 CameraId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=32)]
 
-# Raspberry Pi BCM GPIO numbers that are safe to drive relays from.
-GPIO_PINS = list(range(2, 28))
-OUTPUTS = ("grow_light", "film_light", "pump", "focus", "shutter")
+PUMP_PATH = ROOT / "pump.json"  # the pump is shared by every setup
 
 
-class Output(BaseModel):
-    pin: int | None = Field(None, ge=2, le=27)  # None = not connected
-    active_high: bool = False  # most relay boards switch on when the pin goes LOW
+class Equipment(BaseModel):
+    """Which wired-up equipment (names from wiring.json) this setup uses. None/[] = not picked."""
 
+    camera: str | None = None
+    grow_light: str | None = None
+    film_lights: list[str] = Field([], max_length=MAX_FILM_LIGHTS)
 
-class Pins(BaseModel):
-    grow_light: Output = Output()
-    film_light: Output = Output()
-    pump: Output = Output()
-    focus: Output = Output()
-    shutter: Output = Output(active_high=True)
+    def ids(self) -> list[str]:
+        return [d for d in (self.camera, self.grow_light, *self.film_lights) if d]
 
-    def used(self) -> dict[int, str]:
-        """Map of pin number -> output name, for connected outputs only."""
-        return {o.pin: name for name in OUTPUTS if (o := getattr(self, name)).pin is not None}
+    @field_validator("film_lights", mode="before")
+    @classmethod
+    def _rename_old_ids(cls, v):
+        return [old_film_light_id(f) for f in v] if isinstance(v, list) else v
 
     @model_validator(mode="after")
-    def _no_duplicate_pins(self):
-        pins = [getattr(self, n).pin for n in OUTPUTS if getattr(self, n).pin is not None]
-        if len(pins) != len(set(pins)):
-            raise ValueError("Each output in a setup needs its own GPIO pin")
+    def _no_repeats(self):
+        if len(self.film_lights) != len(set(self.film_lights)):
+            raise ValueError("Each film light can only be picked once")
         return self
 
 
@@ -95,10 +93,9 @@ class Pump(BaseModel):
 
 class SetupConfig(BaseModel):
     name: str = Field("New setup", min_length=1, max_length=40)
-    pins: Pins = Pins()
+    equipment: Equipment = Equipment()
     grow_light: GrowLight = GrowLight()
     photo: Photo = Photo()
-    pump: Pump = Pump()
 
 
 def _path(setup_id: str) -> Path:
@@ -134,3 +131,18 @@ def save(setup_id: str, cfg: SetupConfig) -> None:
 
 def delete(setup_id: str) -> None:
     _path(setup_id).unlink(missing_ok=True)
+
+
+def load_pump() -> Pump:
+    if PUMP_PATH.exists():
+        return Pump.model_validate_json(PUMP_PATH.read_text())
+    # Before the pump was shared, each setup had its own pump settings: carry over the first enabled one.
+    for p in sorted(SETUPS_DIR.glob("*.json")):
+        old = json.loads(p.read_text()).get("pump")
+        if old and old.get("enabled"):
+            return Pump.model_validate(old)
+    return Pump()
+
+
+def save_pump(pump: Pump) -> None:
+    PUMP_PATH.write_text(json.dumps(pump.model_dump(), indent=2))

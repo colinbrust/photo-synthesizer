@@ -77,12 +77,21 @@
   input[type=checkbox] { width: auto; accent-color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* pin table */
-  table.pins { clear: both; width: 100%; border-collapse: collapse; font-size: .92rem; }
-  .pins th { text-align: left; font-weight: 500; color: var(--muted); padding: 0 8px 6px 0; }
-  .pins td { padding: 4px 8px 4px 0; vertical-align: middle; }
-  .pins td:first-child { white-space: nowrap; }
-  .pins select { min-width: 180px; }
+  /* equipment picker */
+  #eq-film-hint { margin-top: 14px; }
+  /* four per row, so each row is one group: 1.1–1.4, 2.1–2.4, … */
+  .film-grid { display: grid; gap: 6px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 620px) { .film-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .film-grid label.check { font-size: .9rem; }
+  .film-grid label.taken { color: var(--muted); }
+  .film-grid small { color: var(--muted); }
+  code { font-size: .9em; }
+
+  /* shared pump */
+  section.pump { margin-top: 20px; }
+  .pump-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+  .pump-head .relay { min-width: 200px; }
+  section.pump .fields { margin-bottom: 10px; }
 
   .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
   button { font: inherit; padding: 9px 16px; border-radius: 6px; cursor: pointer;
@@ -121,11 +130,29 @@
     <span id="conn" class="conn">Connecting…</span>
   </header>
 
+  <section class="pump" aria-labelledby="pump-h">
+    <div class="pump-head">
+      <div class="relay" id="pump-relay"><span class="bulb"></span><div><b id="pump-h">Water pump</b><small>–</small></div></div>
+      <span class="muted">Shared by all setups · last watering <span id="pump-last">–</span></span>
+    </div>
+    <div class="fields">
+      <label class="check"><input type="checkbox" id="pu-enabled"> Enabled</label>
+      <label>Times (comma-separated) <input type="text" id="pu-times" placeholder="08:00, 18:00"></label>
+      <label>Run for (s, max 300) <input type="number" id="pu-run" min="1" max="300"></label>
+    </div>
+    <div class="actions">
+      <button class="primary" id="pump-save">Save pump settings</button>
+      <button id="pump-run">Run pump now</button>
+      <span id="pump-msg" class="muted" role="status"></span>
+    </div>
+    <div id="pump-err" class="error" hidden></div>
+  </section>
+
   <nav class="tabs" role="tablist" id="tabs"></nav>
 
   <section class="empty-state" id="empty" hidden>
     <h2>No setups yet</h2>
-    <p class="muted">Click “+ New setup” above to add your first timelapse setup, then pick its GPIO pins and camera.</p>
+    <p class="muted">Click “+ New setup” above to add your first timelapse setup, then pick its camera and lights.</p>
   </section>
 
   <div class="grid" id="panel" role="tabpanel" hidden>
@@ -137,7 +164,6 @@
         <dt>Camera</dt><dd id="s-camera">–</dd>
         <dt>Photos taken</dt><dd id="s-count">–</dd>
         <dt>Last photo</dt><dd id="s-photo">–</dd>
-        <dt>Last watering</dt><dd id="s-pump">–</dd>
         <dt>Hardware</dt><dd id="s-hw">–</dd>
         <dt>Uptime</dt><dd id="s-up">–</dd>
       </dl>
@@ -155,13 +181,15 @@
         </div>
       </fieldset>
       <fieldset>
-        <legend>GPIO pins</legend>
-        <p class="hint">Pick the Pi pin (BCM number) each relay is wired to. Pins used by another setup are greyed out.
-          Tick “Low trigger” if the relay switches on when the pin goes LOW (most relay boards do).</p>
-        <table class="pins">
-          <thead><tr><th>Output</th><th>Pin</th><th>Low trigger</th></tr></thead>
-          <tbody id="pins"></tbody>
-        </table>
+        <legend>Equipment</legend>
+        <p class="hint">Pick what this setup uses. Equipment used by another setup is greyed out.
+          Which pin drives what is set in <code>wiring.json</code>.</p>
+        <div class="fields">
+          <label>Camera <select id="eq-camera"></select></label>
+          <label>Grow light <select id="eq-grow"></select></label>
+        </div>
+        <p class="hint" id="eq-film-hint">Film lights (up to 4)</p>
+        <div class="film-grid" id="eq-film"></div>
       </fieldset>
       <fieldset>
         <legend>Grow light</legend>
@@ -175,7 +203,7 @@
         <legend>Photos</legend>
         <div class="fields">
           <label class="check"><input type="checkbox" id="ph-enabled"> Enabled</label>
-          <label>Camera id <input type="text" id="ph-camera" maxlength="32" placeholder="a7rv" pattern="[a-z0-9][a-z0-9\-]*" title="Lowercase letters, numbers and dashes, e.g. a7rv"></label>
+          <label title="The camera uploads into this folder on the FTP server">FTP folder <input type="text" id="ph-camera" maxlength="32" placeholder="a7rv" pattern="[a-z0-9][a-z0-9\-]*" title="Lowercase letters, numbers and dashes, e.g. a7rv"></label>
           <label title="On the clock, counted from midnight: 15 = :00, :15, :30, :45; 60 = top of every hour">Every (minutes) <input type="number" id="ph-interval" min="1" max="1440"></label>
           <label>Window starts <input type="time" id="ph-start"></label>
           <label>Window ends <input type="time" id="ph-end"></label>
@@ -185,18 +213,9 @@
           <label>Shutter press (s) <input type="number" id="ph-press" min="0.1" max="10" step="0.1"></label>
         </div>
       </fieldset>
-      <fieldset>
-        <legend>Watering</legend>
-        <div class="fields">
-          <label class="check"><input type="checkbox" id="pu-enabled"> Enabled</label>
-          <label>Times (comma-separated) <input type="text" id="pu-times" placeholder="08:00, 18:00"></label>
-          <label>Run for (s, max 300) <input type="number" id="pu-run" min="1" max="300"></label>
-        </div>
-      </fieldset>
       <div class="actions">
         <button class="primary" id="save">Save settings</button>
         <button id="test-photo">Take photo now</button>
-        <button id="test-pump">Run pump now</button>
         <button class="danger" id="delete">Delete setup</button>
       </div>
       <p><span id="msg" role="status"></span></p>
@@ -229,10 +248,11 @@
 const $ = (id) => document.getElementById(id);
 const fmt = (iso) => iso ? new Date(iso).toLocaleString() : "Never";
 const uptime = (s) => `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
-const OUTPUTS = { grow_light: "Grow light", film_light: "Film light", pump: "Water pump", focus: "Focus (half-press)", shutter: "Shutter" };
+const ROLES = { focus: "focus", shutter: "shutter", grow_light: "", film_light: "" };
 
 let setups = [];      // [{id, config}]
-let gpioPins = [];
+let equipment = [];   // everything in wiring.json: [{id, kind, label, gpio: [..], header_pin: [..], used_by}]
+let maxFilm = 4;
 let current = null;   // selected setup id
 let lastStatus = null;
 
@@ -286,7 +306,8 @@ function select(id) {
 async function loadSetups(selectId) {
   const data = await api("/setups");
   setups = data.setups;
-  gpioPins = data.gpio_pins;
+  equipment = data.equipment;
+  maxFilm = data.max_film_lights;
   const want = selectId || current || location.hash.slice(1);
   select(setups.some((s) => s.id === want) ? want : setups[0]?.id);
 }
@@ -297,53 +318,64 @@ async function addSetup() {
   try {
     const s = await api("/setups", { method: "POST", body: JSON.stringify({ name: name.trim() }) });
     await loadSetups(s.id);
-    say("Setup created. Pick its GPIO pins below, then save.");
+    say("Setup created. Pick its camera and lights below, then save.");
   } catch (e) { alert("Couldn't create setup: " + e.message); }
 }
 
-// ---- pins ----
-function pinsUsedElsewhere() {
-  const used = {};
-  for (const { id, config } of setups) {
-    if (id === current) continue;
-    for (const [out, o] of Object.entries(config.pins)) if (o.pin != null) used[o.pin] = `${config.name}: ${OUTPUTS[out]}`;
+// ---- equipment ----
+const setupName = (id) => setups.find((s) => s.id === id)?.config.name || id;
+const takenBy = (e) => (e.used_by && e.used_by !== current ? setupName(e.used_by) : null);
+const gpioText = (e) => "GPIO " + e.gpio.join(" + ");
+
+function fillSelect(sel, kind, value) {
+  sel.replaceChildren(new Option("None", ""));
+  for (const e of equipment.filter((x) => x.kind === kind)) {
+    const other = takenBy(e);
+    const opt = new Option(other ? `${e.label} (used by ${other})` : `${e.label} · ${gpioText(e)}`, e.id);
+    opt.disabled = !!other;
+    sel.add(opt);
   }
-  return used;
+  sel.value = value ?? "";
 }
 
-function renderPins(pins) {
-  const used = pinsUsedElsewhere();
-  $("pins").replaceChildren(...Object.entries(OUTPUTS).map(([key, label]) => {
-    const tr = document.createElement("tr");
-    const sel = document.createElement("select");
-    sel.id = "pin-" + key;
-    sel.setAttribute("aria-label", label + " pin");
-    sel.add(new Option("Not connected", ""));
-    for (const p of gpioPins) {
-      const opt = new Option(used[p] ? `GPIO ${p} (in ${used[p]})` : `GPIO ${p}`, p);
-      opt.disabled = !!used[p];
-      sel.add(opt);
-    }
-    sel.value = pins[key].pin ?? "";
-    const low = Object.assign(document.createElement("input"), { type: "checkbox", id: "low-" + key, checked: !pins[key].active_high });
-    low.setAttribute("aria-label", label + " low trigger");
-    const td = (...kids) => { const c = document.createElement("td"); c.append(...kids); return c; };
-    tr.append(td(label), td(sel), td(low));
-    return tr;
+function renderEquipment(eq) {
+  fillSelect($("eq-camera"), "camera", eq.camera);
+  fillSelect($("eq-grow"), "grow_light", eq.grow_light);
+  $("eq-film-hint").textContent = `Film lights (up to ${maxFilm}; they all switch on together for each photo)`;
+  $("eq-film").replaceChildren(...equipment.filter((x) => x.kind === "film_light").map((e) => {
+    const other = takenBy(e);
+    const label = document.createElement("label");
+    label.className = "check" + (other ? " taken" : "");
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", value: e.id, checked: eq.film_lights.includes(e.id) });
+    box.dataset.taken = other ? "1" : "";
+    box.onchange = limitFilm;
+    const small = document.createElement("small");
+    small.textContent = other ? `used by ${other}` : gpioText(e);
+    label.append(box, ` ${e.label} `, small);
+    return label;
   }));
+  limitFilm();
 }
 
-function readPins() {
-  return Object.fromEntries(Object.keys(OUTPUTS).map((k) => {
-    const v = $("pin-" + k).value;
-    return [k, { pin: v === "" ? null : +v, active_high: !$("low-" + k).checked }];
-  }));
+// Grey out film lights that are taken by another setup, or once this setup has the maximum.
+function limitFilm() {
+  const boxes = [...$("eq-film").querySelectorAll("input")];
+  const full = boxes.filter((b) => b.checked).length >= maxFilm;
+  for (const b of boxes) b.disabled = !!b.dataset.taken || (full && !b.checked);
+}
+
+function readEquipment() {
+  return {
+    camera: $("eq-camera").value || null,
+    grow_light: $("eq-grow").value || null,
+    film_lights: [...$("eq-film").querySelectorAll("input:checked")].map((b) => b.value),
+  };
 }
 
 // ---- form ----
 function fillForm(c) {
   $("name").value = c.name;
-  renderPins(c.pins);
+  renderEquipment(c.equipment);
   $("gl-enabled").checked = c.grow_light.enabled;
   $("gl-on").value = c.grow_light.on_time;
   $("gl-off").value = c.grow_light.off_time;
@@ -356,15 +388,12 @@ function fillForm(c) {
   $("ph-tail").value = c.photo.light_tail_seconds;
   $("ph-focus").value = c.photo.focus_seconds;
   $("ph-press").value = c.photo.press_seconds;
-  $("pu-enabled").checked = c.pump.enabled;
-  $("pu-times").value = c.pump.times.join(", ");
-  $("pu-run").value = c.pump.run_seconds;
 }
 
 function readForm() {
   return {
     name: $("name").value.trim(),
-    pins: readPins(),
+    equipment: readEquipment(),
     grow_light: { enabled: $("gl-enabled").checked, on_time: $("gl-on").value, off_time: $("gl-off").value },
     photo: {
       enabled: $("ph-enabled").checked,
@@ -373,11 +402,6 @@ function readForm() {
       window_start: $("ph-start").value, window_end: $("ph-end").value,
       light_lead_seconds: +$("ph-lead").value, light_tail_seconds: +$("ph-tail").value,
       focus_seconds: +$("ph-focus").value, press_seconds: +$("ph-press").value,
-    },
-    pump: {
-      enabled: $("pu-enabled").checked,
-      times: $("pu-times").value.split(",").map((t) => t.trim()).filter(Boolean),
-      run_seconds: +$("pu-run").value,
     },
   };
 }
@@ -400,42 +424,78 @@ $("delete").onclick = async () => {
   } catch (e) { say(e.message, true); }
 };
 
-for (const [id, action, working, done] of [
-  ["test-photo", "photo", "Taking photo…", "Photo taken."],
-  ["test-pump", "pump", "Running pump…", "Pump finished."],
-]) {
-  $(id).onclick = async () => {
-    $(id).disabled = true;
-    say(working);
-    try { await api(`/setups/${current}/actions/${action}`, { method: "POST" }); say(done); }
-    catch (e) { say(e.message, true); }
-    $(id).disabled = false;
-    refreshStatus();
+$("test-photo").onclick = async () => {
+  $("test-photo").disabled = true;
+  say("Taking photo…");
+  try { await api(`/setups/${current}/actions/photo`, { method: "POST" }); say("Photo taken."); }
+  catch (e) { say(e.message, true); }
+  $("test-photo").disabled = false;
+  refreshStatus();
+};
+
+// ---- shared pump ----
+function pumpSay(text, bad = false) {
+  $("pump-msg").textContent = text;
+  $("pump-msg").className = bad ? "bad" : "muted";
+}
+
+async function loadPump() {
+  const p = await api("/pump");
+  $("pu-enabled").checked = p.enabled;
+  $("pu-times").value = p.times.join(", ");
+  $("pu-run").value = p.run_seconds;
+}
+
+$("pump-save").onclick = async () => {
+  const body = {
+    enabled: $("pu-enabled").checked,
+    times: $("pu-times").value.split(",").map((t) => t.trim()).filter(Boolean),
+    run_seconds: +$("pu-run").value,
   };
+  try { await api("/pump", { method: "PUT", body: JSON.stringify(body) }); pumpSay("Pump settings saved."); }
+  catch (e) { pumpSay("Couldn't save: " + e.message, true); }
+};
+
+$("pump-run").onclick = async () => {
+  $("pump-run").disabled = true;
+  pumpSay("Running pump…");
+  try { await api("/pump/run", { method: "POST" }); pumpSay("Pump finished."); }
+  catch (e) { pumpSay(e.message, true); }
+  $("pump-run").disabled = false;
+  refreshStatus();
+};
+
+function renderPump(p) {
+  if (!p) return;
+  const el = $("pump-relay");
+  el.classList.toggle("on", p.on);
+  el.querySelector("small").textContent = `${p.on ? "On" : "Off"} · GPIO ${p.gpio}`;
+  $("pump-last").textContent = fmt(p.last_pump_at);
+  $("pump-err").hidden = !p.last_error;
+  $("pump-err").textContent = p.last_error || "";
 }
 
 // ---- status ----
 function renderStatus() {
   const s = lastStatus?.setups.find((x) => x.id === current);
   if (!s) return;
-  $("relays").replaceChildren(...Object.entries(OUTPUTS).map(([key, label]) => {
-    const r = s.relays[key];
+  $("relays").replaceChildren(...(s.equipment.length ? s.equipment.map((r) => {
     const div = document.createElement("div");
-    div.className = "relay" + (r.on ? " on" : "") + (r.pin == null ? " nc" : "");
+    div.className = "relay" + (r.on ? " on" : "");
     div.innerHTML = `<span class="bulb"></span><div><b></b><small></small></div>`;
-    div.querySelector("b").textContent = label;
-    div.querySelector("small").textContent = r.pin == null ? "Not connected" : `${r.on ? "On" : "Off"} · GPIO ${r.pin}`;
+    div.querySelector("b").textContent = r.label + (ROLES[r.role] ? ` ${ROLES[r.role]}` : "");
+    div.querySelector("small").textContent = `${r.on ? "On" : "Off"} · GPIO ${r.gpio}`;
     return div;
-  }));
+  }) : [Object.assign(document.createElement("p"), { className: "muted", textContent: "No equipment picked yet." })]));
   // Only re-fetch the history when something changed (a run started/finished, or a new error).
-  const key = [s.id, s.busy, s.last_photo_at, s.last_pump_at, s.last_error].join("|");
+  const key = [s.id, s.busy, s.last_photo_at, s.last_error].join("|");
   if (key !== eventsKey) { eventsKey = key; loadEvents(s.id); }
-  $("s-camera").textContent = s.camera.id;
+  const cam = equipment.find((e) => e.id === s.camera.device);
+  $("s-camera").textContent = `${cam ? cam.label : "None picked"} → ${s.camera.id}/`;
   $("s-camera").title = s.camera.ftp ? `Uploads to ${s.camera.ftp}` : "";
   $("s-count").textContent = s.photo_count;
   $("s-busy").textContent = s.busy ? `Running ${s.busy}` : "Idle";
   $("s-photo").textContent = fmt(s.last_photo_at);
-  $("s-pump").textContent = fmt(s.last_pump_at);
   $("s-hw").textContent = lastStatus.hardware_mode;
   $("s-up").textContent = uptime(lastStatus.uptime_seconds);
   $("s-err").hidden = !s.last_error;
@@ -551,6 +611,7 @@ async function refreshStatus() {
     $("conn").textContent = "Connected";
     $("conn").className = "conn ok";
     renderTabs();
+    renderPump(lastStatus.pump);
     renderStatus();
   } catch {
     $("conn").textContent = "Can't reach the API";
@@ -559,6 +620,7 @@ async function refreshStatus() {
 }
 
 loadSetups().catch(() => say("Couldn't load setups.", true));
+loadPump().catch(() => pumpSay("Couldn't load pump settings.", true));
 refreshStatus();
 setInterval(refreshStatus, 2000);
 </script>

@@ -23,14 +23,17 @@ class Camera(ABC):
 
 
 class RelayCamera(Camera):
-    """A camera fired through the intervalometer relays. The camera uploads each shot to FTP itself."""
+    """A camera fired through the intervalometer relays. The camera uploads each shot to FTP itself.
 
-    def __init__(self, camera_id: str, setup_id: str, focus: Relay, shutter: Relay):
+    focus/shutter are None when the setup hasn't picked a camera yet.
+    """
+
+    def __init__(self, camera_id: str, setup_id: str, focus: Relay | None, shutter: Relay | None):
         super().__init__(camera_id, setup_id)
         self.focus = focus
         self.shutter = shutter
 
     async def capture(self, focus_seconds: float, press_seconds: float) -> None:
-        if self.shutter.pin is None:
-            raise RuntimeError("no GPIO pin set for the shutter")
+        if self.focus is None or self.shutter is None:
+            raise RuntimeError("no camera picked for this setup")
         await asyncio.to_thread(take_photo, self.focus, self.shutter, focus_seconds, press_seconds)

@@ -7,8 +7,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import db, timelapse
-from .config import GPIO_PINS, SetupConfig, SetupId
-from .controller import Busy, Manager, PinConflict, SetupController
+from .config import Pump, SetupConfig, SetupId
+from .controller import PUMP_LOG_ID, Busy, EquipmentConflict, Manager, SetupController
+from .wiring import MAX_FILM_LIGHTS
 
 logging.basicConfig(level=logging.INFO)
 manager = Manager()
@@ -44,9 +45,10 @@ def get_status():
 
 @app.get("/api/setups")
 def list_setups():
-    """Every setup's config, plus the GPIO pins you can pick from."""
+    """Every setup's config, plus all wired-up equipment (from wiring.json) and who uses it."""
     return {
-        "gpio_pins": GPIO_PINS,
+        "equipment": manager.catalog(),
+        "max_film_lights": MAX_FILM_LIGHTS,
         "setups": [{"id": s.id, "config": s.config} for s in manager.setups.values()],
     }
 
@@ -62,12 +64,10 @@ def update_setup(setup_id: SetupId, cfg: SetupConfig):
     _setup(setup_id)
     try:
         manager.update(setup_id, cfg)
-    except PinConflict as e:
+    except EquipmentConflict as e:
         raise HTTPException(409, str(e))
     except Busy:
-        raise HTTPException(409, "Wait for the current photo or watering to finish before changing pins")
-    except Exception as e:  # e.g. the pin is held by another program
-        raise HTTPException(500, f"Couldn't set up the pins: {e}")
+        raise HTTPException(409, "Wait for the current photo to finish before changing equipment")
     return cfg
 
 
@@ -96,12 +96,28 @@ async def action_photo(setup_id: SetupId):
     return s.status()
 
 
-@app.post("/api/setups/{setup_id}/actions/pump")
-async def action_pump(setup_id: SetupId):
-    s = _setup(setup_id)
-    if not await s.run_pump():
-        raise HTTPException(409, "This setup is busy")
-    return s.status()
+@app.get("/api/pump")
+def get_pump():
+    """The shared water pump's settings."""
+    return manager.pump.config
+
+
+@app.put("/api/pump")
+def put_pump(cfg: Pump):
+    manager.pump.set_config(cfg)
+    return cfg
+
+
+@app.post("/api/pump/run")
+async def run_pump():
+    if not await manager.pump.run():
+        raise HTTPException(409, "The pump is already running")
+    return manager.pump.status()
+
+
+@app.get("/api/pump/events")
+def pump_events(limit: int = Query(20, ge=1, le=500)):
+    return db.recent(PUMP_LOG_ID, limit)
 
 
 @app.get("/api/setups/{setup_id}/jpegs")
