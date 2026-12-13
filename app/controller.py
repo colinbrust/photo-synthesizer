@@ -100,7 +100,7 @@ class SetupController:
         nm = now.hour * 60 + now.minute
 
         g = self.config.grow_light
-        if self.grow_light:
+        if self.grow_light and self.busy != "photo":  # a photo switches it off for the shot
             want = g.enabled and in_window(nm, g.on_time, g.off_time)
             if want != self.grow_light.is_on:
                 (self.grow_light.on if want else self.grow_light.off)()
@@ -130,12 +130,16 @@ class SetupController:
             p = self.config.photo
             camera = self.camera
             lights = [self.film_light] if self.film_light else []
+            # Only the film lights should light the shot: the grow light goes off for the photo.
+            grow = self.grow_light if self.grow_light and self.grow_light.is_on else None
             started = datetime.now()
             self.last_photo_at = started  # set on attempt so a failure isn't retried until the next due minute
             error: Exception | None = None
             try:
                 if not self.equipment.camera:
                     raise RuntimeError("this setup has no camera")
+                if grow:
+                    grow.off()
                 for light in lights:
                     light.on()
                 await asyncio.sleep(p.light_lead_seconds)
@@ -147,6 +151,8 @@ class SetupController:
             finally:
                 for light in lights:
                     light.off()
+                if grow:
+                    grow.on()  # the schedule takes over again from the next tick
                 self.busy = None
             self._log("photo", started, error, camera=camera.id)
         return True
