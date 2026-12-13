@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import config, db, timelapse, wiring
 from .config import Equipment, Pump, SetupConfig
@@ -17,13 +17,15 @@ def _minutes(t: str) -> int:
     return int(h) * 60 + int(m)
 
 
-def on_the_clock(now_min: int, interval_minutes: int) -> bool:
-    """True in the minutes a photo is due: every `interval_minutes`, counted from midnight.
+def due_at(now: datetime, every_seconds: int) -> datetime:
+    """When the most recent photo was due: every `every_seconds`, counted from midnight.
 
-    So every 1 min = each minute, 15 min = :00, :15, :30, :45, 60 min = the top of each hour.
+    So every 30 s = :00 and :30 of each minute, 15 min = :00, :15, :30, :45, 60 min = the top of each hour.
     The schedule follows the clock, not when the settings were saved.
     """
-    return now_min % interval_minutes == 0
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    since = int((now - midnight).total_seconds())
+    return midnight + timedelta(seconds=since - since % every_seconds)
 
 
 def in_window(now_min: int, start: str, end: str) -> bool:
@@ -103,10 +105,12 @@ class SetupController:
             self._sync_grow_light(nm)
 
         p = self.config.photo
-        if p.enabled and in_window(nm, p.window_start, p.window_end) and on_the_clock(nm, p.interval_minutes):
-            # One photo per due minute: skip if we already tried this minute (also after a restart).
-            this_minute = now.replace(second=0, microsecond=0)
-            if self.last_photo_at is None or self.last_photo_at < this_minute:
+        if p.enabled and in_window(nm, p.window_start, p.window_end):
+            due = due_at(now, p.every_seconds)
+            # Fire once per due time, and only soon after it: a restart halfway through a
+            # long interval waits for the next one. last_photo_at also survives restarts.
+            fresh = (now - due).total_seconds() < min(p.every_seconds, 60)
+            if fresh and (self.last_photo_at is None or self.last_photo_at < due):
                 asyncio.create_task(self.take_photo())
 
     def _sync_grow_light(self, now_min: int) -> None:
@@ -139,16 +143,22 @@ class SetupController:
             # If it's already off (e.g. for the night), its relay isn't touched at all.
             grow = self.grow_light if self.grow_light and self.grow_light.is_on else None
             started = datetime.now()
-            self.last_photo_at = started  # set on attempt so a failure isn't retried until the next due minute
+            self.last_photo_at = started  # set on attempt so a failure isn't retried until the next due time
             error: Exception | None = None
             try:
                 if not self.equipment.camera:
                     raise RuntimeError("this setup has no camera")
-                if grow:
-                    grow.off()
-                for light in lights:
-                    light.on()
-                await asyncio.sleep(p.light_lead_seconds)
+                # Count back from the shutter: the grow light goes off grow_light_off_seconds before it,
+                # the film lights come on light_lead_seconds before focusing starts.
+                shot = p.before_shot_seconds(grow_light_on=grow is not None)
+                steps = [(shot - p.grow_light_off_seconds, grow.off)] if grow else []
+                steps += [(shot - p.focus_seconds - p.light_lead_seconds, light.on) for light in lights]
+                elapsed = 0.0
+                for at, switch in sorted(steps, key=lambda s: s[0]):  # stable: grow light first on a tie
+                    await asyncio.sleep(at - elapsed)
+                    elapsed = at
+                    switch()
+                await asyncio.sleep(shot - p.focus_seconds - elapsed)
                 await camera.capture(p.focus_seconds, p.press_seconds)
                 await asyncio.sleep(p.light_tail_seconds)
                 self.photo_count += 1

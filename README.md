@@ -65,7 +65,9 @@ Every JPEG in the camera's folder is recorded in `data/state.db` and gets a smal
 
 ## Photo schedule
 
-Photos follow the clock, counted from midnight, not the moment you save settings: every 1 minute fires at the start of each minute, every 15 at :00, :15, :30 and :45, every 60 at the top of each hour. Only times inside the photo window count.
+Photos follow the clock, counted from midnight, not the moment you save settings: every 1 minute fires at the start of each minute, every 15 at :00, :15, :30 and :45, every 60 at the top of each hour. Add seconds for shorter or in-between intervals: 0 min 30 s fires at :00 and :30 of each minute, 1 min 30 s at 00:00:00, 00:01:30, 00:03:00 and so on. Only times inside the photo window count. The interval must be at least 5 seconds, and longer than one photo takes.
+
+Each photo counts back from the moment the shutter fires. The grow light, if it's on, switches off **5 seconds** before the shot ("Grow light off before"). The film lights come on "Film light before" seconds before the camera starts focusing. After the shot the film lights stay on for "Film light after", then switch off and the grow light goes back to its schedule. If the grow light is already off (e.g. for the night), its relay isn't touched.
 
 ## Where things are stored
 

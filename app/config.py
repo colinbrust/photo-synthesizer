@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from typing import Annotated, NamedTuple
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # Project folder. Override with PHOTO_SYNTHESIZER_HOME (handy for testing against a scratch folder).
 ROOT = Path(os.getenv("PHOTO_SYNTHESIZER_HOME") or Path(__file__).resolve().parent.parent)
@@ -71,16 +71,50 @@ class GrowLight(BaseModel):
     off_time: TimeStr = "20:00"
 
 
+MIN_INTERVAL_SECONDS = 5
+
+
 class Photo(BaseModel):
     enabled: bool = False
     camera: CameraId = "camera"  # which camera this setup uses, e.g. "a7rv"
-    interval_minutes: int = Field(60, ge=1, le=1440)
+    interval_minutes: int = Field(60, ge=0, le=1440)
+    interval_seconds: int = Field(0, ge=0, le=59)  # added to the minutes, e.g. 1 min 30 s
     window_start: TimeStr = "08:00"
     window_end: TimeStr = "18:00"
-    light_lead_seconds: int = Field(3, ge=0, le=60)
+    light_lead_seconds: int = Field(3, ge=0, le=60)  # film lights on this long before focusing starts
+    grow_light_off_seconds: int = Field(5, ge=0, le=60)  # grow light off this long before the shutter fires
     light_tail_seconds: int = Field(1, ge=0, le=60)
     focus_seconds: float = Field(1.0, ge=0, le=10)  # half-press before the shutter fires
     press_seconds: float = Field(1.0, ge=0.1, le=10)  # how long the shutter is held down
+
+    @property
+    def every_seconds(self) -> int:
+        return self.interval_minutes * 60 + self.interval_seconds
+
+    @property
+    def takes_seconds(self) -> float:
+        """How long one photo keeps the setup busy, lights included (if the grow light is on)."""
+        return self.before_shot_seconds(grow_light_on=True) + self.press_seconds + self.light_tail_seconds
+
+    def before_shot_seconds(self, grow_light_on: bool) -> float:
+        """From the start of a photo to the shutter firing: whichever starts earlier of switching
+        the grow light off and switching the film lights on (which is before focusing)."""
+        grow = self.grow_light_off_seconds if grow_light_on else 0
+        return max(grow, self.light_lead_seconds + self.focus_seconds)
+
+    @model_validator(mode="after")
+    def _interval_fits(self):
+        if self.every_seconds > 1440 * 60:
+            raise ValueError("The photo interval can be at most 24 hours")
+        if self.every_seconds < MIN_INTERVAL_SECONDS:
+            raise ValueError(f"The photo interval must be at least {MIN_INTERVAL_SECONDS} seconds")
+        if self.every_seconds <= self.takes_seconds:
+            raise ValueError(
+                f"The photo interval ({self.every_seconds} s) must be longer than one photo takes "
+                f"({self.takes_seconds:g} s: the longer of grow light off before and film light before + focus, "
+                f"then shutter press + film light after)"
+            )
+        return self
 
 
 class Pump(BaseModel):

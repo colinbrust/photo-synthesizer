@@ -243,10 +243,12 @@
         <legend>Photos</legend>
         <div class="fields">
           <label class="switch full">Enabled <input type="checkbox" id="ph-enabled"></label>
-          <label title="The camera uploads into this folder on the FTP server">FTP folder <input type="text" id="ph-camera" maxlength="32" placeholder="a7rv" pattern="[a-z0-9][a-z0-9\-]*" title="Lowercase letters, numbers and dashes, e.g. a7rv" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-          <label title="On the clock, counted from midnight: 15 = :00, :15, :30, :45; 60 = top of every hour">Every (minutes) <input type="number" id="ph-interval" min="1" max="1440" inputmode="numeric"></label>
+          <label class="full" title="The camera uploads into this folder on the FTP server">FTP folder <input type="text" id="ph-camera" maxlength="32" placeholder="a7rv" pattern="[a-z0-9][a-z0-9\-]*" title="Lowercase letters, numbers and dashes, e.g. a7rv" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+          <label title="On the clock, counted from midnight: 15 min = :00, :15, :30, :45; 60 min = top of every hour">Interval (minutes) <input type="number" id="ph-interval" min="0" max="1440" inputmode="numeric"></label>
+          <label title="Added to the minutes, e.g. 1 min 30 s">+ seconds <input type="number" id="ph-interval-s" min="0" max="59" inputmode="numeric"></label>
           <label>Window starts <input type="time" id="ph-start"></label>
           <label>Window ends <input type="time" id="ph-end"></label>
+          <label title="Before the shutter fires. Skipped if the grow light is already off">Grow light off before (s) <input type="number" id="ph-grow-off" min="0" max="60" inputmode="numeric"></label>
           <label>Film light before (s) <input type="number" id="ph-lead" min="0" max="60" inputmode="numeric"></label>
           <label>Film light after (s) <input type="number" id="ph-tail" min="0" max="60" inputmode="numeric"></label>
           <label>Focus time (s) <input type="number" id="ph-focus" min="0" max="10" step="0.1" inputmode="decimal"></label>
@@ -362,9 +364,11 @@ function fillForm(c) {
   $("ph-enabled").checked = c.photo.enabled;
   $("ph-camera").value = c.photo.camera;
   $("ph-interval").value = c.photo.interval_minutes;
+  $("ph-interval-s").value = c.photo.interval_seconds;
   $("ph-start").value = c.photo.window_start;
   $("ph-end").value = c.photo.window_end;
   $("ph-lead").value = c.photo.light_lead_seconds;
+  $("ph-grow-off").value = c.photo.grow_light_off_seconds;
   $("ph-tail").value = c.photo.light_tail_seconds;
   $("ph-focus").value = c.photo.focus_seconds;
   $("ph-press").value = c.photo.press_seconds;
@@ -376,9 +380,10 @@ function readForm() {
     photo: {
       enabled: $("ph-enabled").checked,
       camera: $("ph-camera").value.trim(),
-      interval_minutes: +$("ph-interval").value,
+      interval_minutes: +$("ph-interval").value, interval_seconds: +$("ph-interval-s").value,
       window_start: $("ph-start").value, window_end: $("ph-end").value,
       light_lead_seconds: +$("ph-lead").value, light_tail_seconds: +$("ph-tail").value,
+      grow_light_off_seconds: +$("ph-grow-off").value,
       focus_seconds: +$("ph-focus").value, press_seconds: +$("ph-press").value,
     },
   };
