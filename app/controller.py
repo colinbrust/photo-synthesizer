@@ -99,11 +99,8 @@ class SetupController:
         now = datetime.now()
         nm = now.hour * 60 + now.minute
 
-        g = self.config.grow_light
-        if self.grow_light and self.busy != "photo":  # a photo switches it off for the shot
-            want = g.enabled and in_window(nm, g.on_time, g.off_time)
-            if want != self.grow_light.is_on:
-                (self.grow_light.on if want else self.grow_light.off)()
+        if self.busy != "photo":  # a photo switches the grow light off for the shot
+            self._sync_grow_light(nm)
 
         p = self.config.photo
         if p.enabled and in_window(nm, p.window_start, p.window_end) and on_the_clock(nm, p.interval_minutes):
@@ -111,6 +108,14 @@ class SetupController:
             this_minute = now.replace(second=0, microsecond=0)
             if self.last_photo_at is None or self.last_photo_at < this_minute:
                 asyncio.create_task(self.take_photo())
+
+    def _sync_grow_light(self, now_min: int) -> None:
+        """Switch the grow light to what its schedule says. Only touches the relay if that's a change."""
+        g = self.config.grow_light
+        if self.grow_light:
+            want = g.enabled and in_window(now_min, g.on_time, g.off_time)
+            if want != self.grow_light.is_on:
+                (self.grow_light.on if want else self.grow_light.off)()
 
     # ---- actions (return False if another action is running) ----
     def _log(self, kind: str, at: datetime, error: Exception | None, camera: str | None = None) -> None:
@@ -131,6 +136,7 @@ class SetupController:
             camera = self.camera
             lights = [self.film_light] if self.film_light else []
             # Only the film lights should light the shot: the grow light goes off for the photo.
+            # If it's already off (e.g. for the night), its relay isn't touched at all.
             grow = self.grow_light if self.grow_light and self.grow_light.is_on else None
             started = datetime.now()
             self.last_photo_at = started  # set on attempt so a failure isn't retried until the next due minute
@@ -151,9 +157,10 @@ class SetupController:
             finally:
                 for light in lights:
                     light.off()
-                if grow:
-                    grow.on()  # the schedule takes over again from the next tick
                 self.busy = None
+                if grow:  # back to the schedule (on, unless its off time passed during the photo)
+                    now = datetime.now()
+                    self._sync_grow_light(now.hour * 60 + now.minute)
             self._log("photo", started, error, camera=camera.id)
         return True
 
