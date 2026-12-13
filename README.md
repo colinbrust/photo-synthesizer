@@ -46,7 +46,7 @@ See **[docs/wiring.md](docs/wiring.md)** for a pin-by-pin diagram of the whole h
 | --- | --- | --- | --- |
 | Camera 1 (focus, shutter) | 14, 15 | 8, 10 | low, high |
 | Grow light 1 | 2 | 3 | high |
-| Film lights 1 (all four on one relay) | 3 | 5 | low |
+| Film lights 1 (all four on one relay) | 3 | 5 | high |
 | Water pump (shared) | 19 | 35 | high |
 
 Leave I2C, SPI and the serial port turned off in `raspi-config`, since they'd claim some of these pins. To check the wires, stop the service and run `uv run python examples/test_wiring.py`. It clicks each relay in turn and prints which one it should be (camera shutters really fire). To switch one relay on and leave it on, use `uv run python examples/relay.py` (run it with no arguments for a prompt, or e.g. `relay.py pump on`). If you rewire something, edit `wiring.json` and restart.

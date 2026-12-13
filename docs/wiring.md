@@ -18,7 +18,7 @@ square solder pad at the left end of the header, in the row nearer the middle of
 | ---: | ---: | :---: | :---: | :--- | :--- |
 | 🔴 3.3V power | **3.3V** | **1** | **2** | **5V** | 🔴 5V power |
 | 🌱 **Grow light 1** (Setup 1) high-trigger | GPIO 2 | **3** | **4** | **5V** | 🔴 5V power |
-| 💡 **Film lights 1** (Setup 1, all together) | GPIO 3 | **5** | **6** | GND | ⚫ ground |
+| 💡 **Film lights 1** (Setup 1, all together) high-trigger | GPIO 3 | **5** | **6** | GND | ⚫ ground |
 | · spare | GPIO 4 | **7** | **8** | GPIO 14 | 📷 **Camera 1 focus** (Setup 1) |
 | ⚫ ground | GND | **9** | **10** | GPIO 15 | 📷 **Camera 1 shutter** (Setup 1) ⚠️ high-trigger |
 | · spare | GPIO 17 | **11** | **12** | GPIO 18 | · spare |
@@ -48,7 +48,7 @@ Only Setup 1 is connected for now. Setups 2 and 3 show in the web page but are i
 | 📷 Camera 1 | 1 | focus (half-press) | 14 | 8 | low |
 | 📷 Camera 1 | 1 | shutter | 15 | 10 | high |
 | 🌱 Grow light 1 | 1 |  | 2 | 3 | high |
-| 💡 Film lights 1 (all four together) | 1 |  | 3 | 5 | low |
+| 💡 Film lights 1 (all four together) | 1 |  | 3 | 5 | high |
 | 💧 Water pump | shared |  | 19 | 35 | high |
 
 **Spare:** every other GPIO.
@@ -56,7 +56,7 @@ Only Setup 1 is connected for now. Setups 2 and 3 show in the web page but are i
 ## Notes
 
 - **Trigger.** *Low* means the relay switches on when the pin goes LOW, which is what most relay
-  boards do. The camera **shutters**, the **grow light** and the **pump** are high-trigger
+  boards do. The camera **shutters**, the **grow light**, the **film lights** and the **pump** are high-trigger
   (`"active_high": true` in `wiring.json`). The grow light on GPIO 2 is therefore on while the Pi
   boots, until the app starts. That's why they sit on GPIO 14 and up, and not
   on GPIO 2–8, which are pulled HIGH while the Pi boots: a high-trigger shutter there would be

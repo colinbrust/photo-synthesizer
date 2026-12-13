@@ -5,12 +5,14 @@ Run on the Pi with the service stopped (it holds the pins):
 
     uv run python examples/relay.py                       # interactive: list, pick, toggle
     uv run python examples/relay.py pump on               # on until you press Enter, then off
+    uv run python examples/relay.py grow_light_1 off      # held off until you press Enter
     uv run python examples/relay.py film_lights_1 on -s 10 # on for 10 seconds, then off
     uv run python examples/relay.py camera_1_shutter on -s 0.2
     uv run python examples/relay.py gpio19 on             # by BCM number instead of name
 
 On vs off follows each line's active_high in wiring.json, so "on" always means the
-equipment is running. Everything is switched off again when the script exits.
+equipment is running. The pin is only held while the script runs: everything is
+switched off as it exits, and then let go (pins with a pull-up, like GPIO 2 and 3, drift HIGH).
 """
 
 import argparse
@@ -122,7 +124,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("relay", nargs="?", help="name (or part of one), list number, or gpioN")
     parser.add_argument("state", nargs="?", choices=("on", "off"), default="on")
-    parser.add_argument("-s", "--seconds", type=float, help="stay on this long, then off (default: until Enter)")
+    parser.add_argument("-s", "--seconds", type=float, help="hold this long, then let go (default: until Enter)")
     parser.add_argument("-l", "--list", action="store_true", help="list every relay and exit")
     args = parser.parse_args()
 
@@ -142,14 +144,14 @@ def main() -> None:
         except LookupError as e:
             sys.exit(str(e))
         print(describe(name, line))
+        # Hold the pin either way: once the script exits the pin is let go, and GPIO 2 and 3
+        # have pull-ups on the board, so a let-go pin reads HIGH whatever we last set.
         bench.set(name, line, args.state == "on")
-        if args.state == "off":
-            return
         if args.seconds is not None:
             time.sleep(args.seconds)
         else:
             try:
-                input("Press Enter to turn it off… ")
+                input("Holding. Press Enter to let go… ")
             except (EOFError, KeyboardInterrupt):
                 print()
     finally:

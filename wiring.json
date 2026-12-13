@@ -23,7 +23,8 @@
   "film_lights": {
     "film_lights_1": {
       "gpio": 3,
-      "header_pin": 5
+      "header_pin": 5,
+      "active_high": true
     }
   },
   "pump": {
