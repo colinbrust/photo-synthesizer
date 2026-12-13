@@ -397,6 +397,25 @@ function renderStatus() {
   renderTimelapse(s);
 }
 
+let eventsKey = null;
+async function loadEvents(id) {
+  let events;
+  try { events = await api(`/setups/${id}/events?limit=30`); } catch { return; }
+  if (id !== current) return;  // user switched tabs while this was loading
+  const KIND = { photo: "Photo", pump: "Watering" };
+  $("events").replaceChildren(...(events.length ? events.map((e) => {
+    const li = document.createElement("li");
+    const t = document.createElement("time");
+    t.dateTime = e.at;
+    t.textContent = new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const what = document.createElement("span");
+    what.textContent = e.ok ? `${KIND[e.kind]} ✓` : `${KIND[e.kind]} failed: ${e.error}`;
+    if (!e.ok) what.className = "bad";
+    li.append(t, what);
+    return li;
+  }) : [Object.assign(document.createElement("li"), { className: "muted", textContent: "No activity yet" })]));
+}
+
 // ---- timelapse viewer ----
 // Frames are previews of every JPEG in the camera's FTP folder, in the order they arrived.
 // rows counts every JPEG fetched (including any whose preview failed), to compare with the server's count.
@@ -502,18 +521,19 @@ $("tl-box").ontoggle = () => {
 async function refreshStatus() {
   try {
     lastStatus = await api("/status");
-    $("conn").textContent = "Connected";
-    $("conn").className = "conn ok";
-    renderTabs();
-    renderPump(lastStatus.pump);
-    renderStatus();
   } catch {
     $("conn").textContent = "Can't reach the API";
     $("conn").className = "conn down";
+    return;
   }
+  $("conn").textContent = "Connected";
+  $("conn").className = "conn ok";
+  // A bug in drawing the page shouldn't look like a lost connection: it goes to the console instead.
+  try { renderTabs(); renderPump(lastStatus.pump); renderStatus(); }
+  catch (e) { console.error(e); }
 }
 
-loadSetups().catch(() => say("Couldn't load setups.", true));
+loadSetups().catch((e) => { console.error(e); say("Couldn't load setups: " + e.message, true); });
 loadPump().catch(() => pumpSay("Couldn't load pump settings.", true));
 refreshStatus();
 setInterval(refreshStatus, 2000);
