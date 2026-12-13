@@ -22,7 +22,7 @@ import uvicorn
 def reset(yes: bool) -> None:
     """Move every setup, the pump settings and all history (setups/, pump.json, data/) into backups/<time>/.
 
-    The next start begins with no setups. .env (the FTP login) and wiring.json are kept.
+    The next start uses default settings. .env (the FTP login) and wiring.json are kept.
     Stop the service first, or it will keep running with the old setups.
     """
     from app.config import DATA_DIR, PUMP_PATH, ROOT, SETUPS_DIR

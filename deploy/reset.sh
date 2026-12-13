@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start Photo Synthesizer from scratch: stop the service, move all setups and history
-# into backups/<time>/, then start it again with no setups.
+# into backups/<time>/, then start it again with default settings.
 #
 #   ./deploy/reset.sh        asks before moving anything
 #   ./deploy/reset.sh -y     doesn't ask

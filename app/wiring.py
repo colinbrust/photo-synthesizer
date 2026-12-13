@@ -1,9 +1,9 @@
 """What each GPIO pin is wired to, read from wiring.json in the project folder.
 
-The wiring is fixed: setups pick equipment by name ("camera_2", "film_light_2_3"), never by pin.
+The wiring is fixed: setups refer to equipment by name ("camera_1", "film_lights_1"), never by pin.
+Each setup's film lights are switched together, by one relay.
 """
 
-import re
 from pathlib import Path
 
 from pydantic import BaseModel, Field, model_validator
@@ -16,8 +16,6 @@ HEADER = {
     3: 2, 5: 3, 7: 4, 8: 14, 10: 15, 11: 17, 12: 18, 13: 27, 15: 22, 16: 23, 18: 24, 19: 10, 21: 9,
     22: 25, 23: 11, 24: 8, 26: 7, 29: 5, 31: 6, 32: 12, 33: 13, 35: 19, 36: 16, 37: 26, 38: 20, 40: 21,
 }
-
-MAX_FILM_LIGHTS = 4  # per setup
 
 
 class Line(BaseModel):
@@ -74,18 +72,8 @@ class Wiring(BaseModel):
 
 
 def label(device_id: str) -> str:
-    """camera_2 -> Camera 2, film_light_2_3 -> Film light 2.3."""
-    if m := re.fullmatch(r"(.+)_(\d+)_(\d+)", device_id):
-        return f"{m[1].replace('_', ' ').capitalize()} {m[2]}.{m[3]}"
+    """camera_2 -> Camera 2, film_lights_1 -> Film lights 1."""
     return device_id.replace("_", " ").capitalize()
-
-
-def old_film_light_id(device_id: str) -> str:
-    """Film lights used to be numbered 1-12 (film_light_5); now they're in groups of four (film_light_2_1)."""
-    if m := re.fullmatch(r"film_light_(\d+)", device_id):
-        n = int(m[1]) - 1
-        return f"film_light_{n // MAX_FILM_LIGHTS + 1}_{n % MAX_FILM_LIGHTS + 1}"
-    return device_id
 
 
 def load() -> Wiring:

@@ -39,7 +39,8 @@
   .tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--off); }
   .tab .dot.busy { background: var(--on); }
   .tab .dot.err { background: var(--bad); }
-  .tab.add { color: var(--accent); }
+  .tab:disabled { opacity: .55; cursor: not-allowed; }
+  .tab small { font-size: .78rem; }
 
   .grid { display: grid; gap: 16px; margin-top: 16px; grid-template-columns: 1fr; }
   @media (min-width: 820px) { .grid { grid-template-columns: 300px 1fr; align-items: start; } }
@@ -77,14 +78,6 @@
   input[type=checkbox] { width: auto; accent-color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* equipment picker */
-  #eq-film-hint { margin-top: 14px; }
-  /* four per row, so each row is one group: 1.1–1.4, 2.1–2.4, … */
-  .film-grid { display: grid; gap: 6px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  @media (min-width: 620px) { .film-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  .film-grid label.check { font-size: .9rem; }
-  .film-grid label.taken { color: var(--muted); }
-  .film-grid small { color: var(--muted); }
   code { font-size: .9em; }
 
   /* shared pump */
@@ -119,7 +112,6 @@
   .tl-controls select { width: auto; padding: 6px 8px; }
   .tl-controls label.check { font-size: .88rem; }
   #tl-frame { font-size: .88rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 12ch; }
-  .empty-state { margin-top: 16px; }
   #msg.bad { color: var(--bad); }
 </style>
 </head>
@@ -150,11 +142,6 @@
 
   <nav class="tabs" role="tablist" id="tabs"></nav>
 
-  <section class="empty-state" id="empty" hidden>
-    <h2>No setups yet</h2>
-    <p class="muted">Click “+ New setup” above to add your first timelapse setup, then pick its camera and lights.</p>
-  </section>
-
   <div class="grid" id="panel" role="tabpanel" hidden>
     <section aria-labelledby="st">
       <h2 id="st">Status</h2>
@@ -174,23 +161,6 @@
 
     <section aria-labelledby="cf">
       <h2 id="cf">Settings</h2>
-      <fieldset>
-        <legend>Setup</legend>
-        <div class="fields">
-          <label>Name <input type="text" id="name" maxlength="40"></label>
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>Equipment</legend>
-        <p class="hint">Pick what this setup uses. Equipment used by another setup is greyed out.
-          Which pin drives what is set in <code>wiring.json</code>.</p>
-        <div class="fields">
-          <label>Camera <select id="eq-camera"></select></label>
-          <label>Grow light <select id="eq-grow"></select></label>
-        </div>
-        <p class="hint" id="eq-film-hint">Film lights (up to 4)</p>
-        <div class="film-grid" id="eq-film"></div>
-      </fieldset>
       <fieldset>
         <legend>Grow light</legend>
         <div class="fields">
@@ -216,7 +186,6 @@
       <div class="actions">
         <button class="primary" id="save">Save settings</button>
         <button id="test-photo">Take photo now</button>
-        <button class="danger" id="delete">Delete setup</button>
       </div>
       <p><span id="msg" role="status"></span></p>
     </section>
@@ -250,9 +219,7 @@ const fmt = (iso) => iso ? new Date(iso).toLocaleString() : "Never";
 const uptime = (s) => `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
 const ROLES = { focus: "focus", shutter: "shutter", grow_light: "", film_light: "" };
 
-let setups = [];      // [{id, config}]
-let equipment = [];   // everything in wiring.json: [{id, kind, label, gpio: [..], header_pin: [..], used_by}]
-let maxFilm = 4;
+let setups = [];      // the fixed setups: [{id, name, active, config}]; config is null when not connected
 let current = null;   // selected setup id
 let lastStatus = null;
 
@@ -276,18 +243,22 @@ function say(text, bad = false) {
 function renderTabs() {
   const st = Object.fromEntries((lastStatus?.setups || []).map((s) => [s.id, s]));
   $("tabs").replaceChildren(
-    ...setups.map(({ id, config }) => {
+    ...setups.map(({ id, name, active }) => {
       const b = document.createElement("button");
       b.className = "tab";
       b.role = "tab";
       b.setAttribute("aria-selected", id === current);
       const dot = document.createElement("span");
       dot.className = "dot" + (st[id]?.last_error ? " err" : st[id]?.busy ? " busy" : "");
-      b.append(dot, config.name);
-      b.onclick = () => select(id);
+      b.append(dot, name);
+      if (active) b.onclick = () => select(id);
+      else {
+        b.disabled = true;
+        b.title = "Not connected yet";
+        b.append(Object.assign(document.createElement("small"), { textContent: "not connected" }));
+      }
       return b;
     }),
-    Object.assign(document.createElement("button"), { className: "tab add", textContent: "+ New setup", onclick: addSetup }),
   );
 }
 
@@ -297,7 +268,6 @@ function select(id) {
   say("");
   const s = setups.find((x) => x.id === id);
   $("panel").hidden = !s;
-  $("empty").hidden = setups.length > 0;
   if (s) fillForm(s.config);
   renderTabs();
   renderStatus();
@@ -305,77 +275,14 @@ function select(id) {
 
 async function loadSetups(selectId) {
   const data = await api("/setups");
-  setups = data.setups;
-  equipment = data.equipment;
-  maxFilm = data.max_film_lights;
+  setups = data;
+  const active = setups.filter((s) => s.active);
   const want = selectId || current || location.hash.slice(1);
-  select(setups.some((s) => s.id === want) ? want : setups[0]?.id);
-}
-
-async function addSetup() {
-  const name = prompt("Name for the new setup:", `Setup ${setups.length + 1}`);
-  if (!name?.trim()) return;
-  try {
-    const s = await api("/setups", { method: "POST", body: JSON.stringify({ name: name.trim() }) });
-    await loadSetups(s.id);
-    say("Setup created. Pick its camera and lights below, then save.");
-  } catch (e) { alert("Couldn't create setup: " + e.message); }
-}
-
-// ---- equipment ----
-const setupName = (id) => setups.find((s) => s.id === id)?.config.name || id;
-const takenBy = (e) => (e.used_by && e.used_by !== current ? setupName(e.used_by) : null);
-const gpioText = (e) => "GPIO " + e.gpio.join(" + ");
-
-function fillSelect(sel, kind, value) {
-  sel.replaceChildren(new Option("None", ""));
-  for (const e of equipment.filter((x) => x.kind === kind)) {
-    const other = takenBy(e);
-    const opt = new Option(other ? `${e.label} (used by ${other})` : `${e.label} · ${gpioText(e)}`, e.id);
-    opt.disabled = !!other;
-    sel.add(opt);
-  }
-  sel.value = value ?? "";
-}
-
-function renderEquipment(eq) {
-  fillSelect($("eq-camera"), "camera", eq.camera);
-  fillSelect($("eq-grow"), "grow_light", eq.grow_light);
-  $("eq-film-hint").textContent = `Film lights (up to ${maxFilm}; they all switch on together for each photo)`;
-  $("eq-film").replaceChildren(...equipment.filter((x) => x.kind === "film_light").map((e) => {
-    const other = takenBy(e);
-    const label = document.createElement("label");
-    label.className = "check" + (other ? " taken" : "");
-    const box = Object.assign(document.createElement("input"), { type: "checkbox", value: e.id, checked: eq.film_lights.includes(e.id) });
-    box.dataset.taken = other ? "1" : "";
-    box.onchange = limitFilm;
-    const small = document.createElement("small");
-    small.textContent = other ? `used by ${other}` : gpioText(e);
-    label.append(box, ` ${e.label} `, small);
-    return label;
-  }));
-  limitFilm();
-}
-
-// Grey out film lights that are taken by another setup, or once this setup has the maximum.
-function limitFilm() {
-  const boxes = [...$("eq-film").querySelectorAll("input")];
-  const full = boxes.filter((b) => b.checked).length >= maxFilm;
-  for (const b of boxes) b.disabled = !!b.dataset.taken || (full && !b.checked);
-}
-
-function readEquipment() {
-  return {
-    camera: $("eq-camera").value || null,
-    grow_light: $("eq-grow").value || null,
-    film_lights: [...$("eq-film").querySelectorAll("input:checked")].map((b) => b.value),
-  };
+  select(active.some((s) => s.id === want) ? want : active[0]?.id);
 }
 
 // ---- form ----
 function fillForm(c) {
-  $("name").value = c.name;
-  renderEquipment(c.equipment);
   $("gl-enabled").checked = c.grow_light.enabled;
   $("gl-on").value = c.grow_light.on_time;
   $("gl-off").value = c.grow_light.off_time;
@@ -392,8 +299,6 @@ function fillForm(c) {
 
 function readForm() {
   return {
-    name: $("name").value.trim(),
-    equipment: readEquipment(),
     grow_light: { enabled: $("gl-enabled").checked, on_time: $("gl-on").value, off_time: $("gl-off").value },
     photo: {
       enabled: $("ph-enabled").checked,
@@ -412,16 +317,6 @@ $("save").onclick = async () => {
     await loadSetups(current);
     say("Settings saved.");
   } catch (e) { say("Couldn't save: " + e.message, true); }
-};
-
-$("delete").onclick = async () => {
-  const s = setups.find((x) => x.id === current);
-  if (!confirm(`Delete “${s.config.name}”? Its settings file will be removed.`)) return;
-  try {
-    await api(`/setups/${current}`, { method: "DELETE" });
-    current = null;
-    await loadSetups();
-  } catch (e) { say(e.message, true); }
 };
 
 $("test-photo").onclick = async () => {
@@ -486,12 +381,11 @@ function renderStatus() {
     div.querySelector("b").textContent = r.label + (ROLES[r.role] ? ` ${ROLES[r.role]}` : "");
     div.querySelector("small").textContent = `${r.on ? "On" : "Off"} · GPIO ${r.gpio}`;
     return div;
-  }) : [Object.assign(document.createElement("p"), { className: "muted", textContent: "No equipment picked yet." })]));
+  }) : [Object.assign(document.createElement("p"), { className: "muted", textContent: "No equipment connected." })]));
   // Only re-fetch the history when something changed (a run started/finished, or a new error).
   const key = [s.id, s.busy, s.last_photo_at, s.last_error].join("|");
   if (key !== eventsKey) { eventsKey = key; loadEvents(s.id); }
-  const cam = equipment.find((e) => e.id === s.camera.device);
-  $("s-camera").textContent = `${cam ? cam.label : "None picked"} → ${s.camera.id}/`;
+  $("s-camera").textContent = `${s.camera.label || "None"} → ${s.camera.id}/`;
   $("s-camera").title = s.camera.ftp ? `Uploads to ${s.camera.ftp}` : "";
   $("s-count").textContent = s.photo_count;
   $("s-busy").textContent = s.busy ? `Running ${s.busy}` : "Idle";

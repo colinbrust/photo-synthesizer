@@ -33,14 +33,6 @@ def in_window(now_min: int, start: str, end: str) -> bool:
     return s <= now_min < e if s < e else (now_min >= s or now_min < e)
 
 
-class Busy(Exception):
-    """The setup or pump is in the middle of a photo or watering."""
-
-
-class EquipmentConflict(ValueError):
-    """Equipment that doesn't exist in wiring.json, or that another setup already uses."""
-
-
 def _iso(d: datetime | None) -> str | None:
     return d.isoformat(timespec="seconds") if d else None
 
@@ -50,35 +42,38 @@ def _relay_status(device_id: str, role: str, r: Relay) -> dict:
 
 
 class SetupController:
-    """Runs the schedule for one timelapse setup, using the equipment it picked from the rig."""
+    """Runs the schedule for one timelapse setup, using its fixed equipment from the rig."""
 
-    def __init__(self, setup_id: str, cfg: SetupConfig, rig: Rig) -> None:
+    def __init__(self, setup_id: str, name: str, equipment: Equipment, cfg: SetupConfig, rig: Rig) -> None:
         self.id = setup_id
+        self.name = name
+        self.equipment = equipment
         self.rig = rig
         self.config = cfg
         self.busy: str | None = None
         self._lock = asyncio.Lock()
         self._task: asyncio.Task | None = None
-        self._use(cfg)
+        eq = equipment
+        self.grow_light: Relay | None = rig.grow_lights[eq.grow_light] if eq.grow_light else None
+        self.film_light: Relay | None = rig.film_lights[eq.film_light] if eq.film_light else None
+        self._camera_relays = rig.cameras[eq.camera] if eq.camera else None
+        self._use_camera(cfg)
         # Restore from the activity log so a restart in the same minute doesn't take a second photo.
         self.last_photo_at = db.last(setup_id, "photo")
         self.last_error = db.last_error(setup_id)
         self.photo_count = db.count(setup_id, "photo")
 
-    def _use(self, cfg: SetupConfig) -> None:
-        """Point at the relays for the equipment in cfg."""
-        eq = cfg.equipment
-        self.grow_light: Relay | None = self.rig.grow_lights.get(eq.grow_light) if eq.grow_light else None
-        self.film_lights: dict[str, Relay] = {f: self.rig.film_lights[f] for f in eq.film_lights}
-        cam = self.rig.cameras.get(eq.camera) if eq.camera else None
+    def _use_camera(self, cfg: SetupConfig) -> None:
+        """The camera id (its FTP folder) comes from the settings, the relays from the equipment."""
+        cam = self._camera_relays
         self.camera: Camera = RelayCamera(
             cfg.photo.camera, self.id, cam.focus if cam else None, cam.shutter if cam else None
         )
 
     def _owned(self) -> list[Relay]:
-        relays = [*self.film_lights.values()] + ([self.grow_light] if self.grow_light else [])
-        if isinstance(self.camera, RelayCamera) and self.camera.shutter:
-            relays += [self.camera.focus, self.camera.shutter]
+        relays = [r for r in (self.film_light, self.grow_light) if r]
+        if self._camera_relays:
+            relays += [self._camera_relays.focus, self._camera_relays.shutter]
         return relays
 
     # ---- lifecycle ----
@@ -134,13 +129,13 @@ class SetupController:
             self.busy = "photo"
             p = self.config.photo
             camera = self.camera
-            lights = list(self.film_lights.values())
+            lights = [self.film_light] if self.film_light else []
             started = datetime.now()
             self.last_photo_at = started  # set on attempt so a failure isn't retried until the next due minute
             error: Exception | None = None
             try:
-                if not self.config.equipment.camera:
-                    raise RuntimeError("no camera picked for this setup")
+                if not self.equipment.camera:
+                    raise RuntimeError("this setup has no camera")
                 for light in lights:
                     light.on()
                 await asyncio.sleep(p.light_lead_seconds)
@@ -158,39 +153,31 @@ class SetupController:
 
     # ---- config ----
     def apply_config(self, cfg: SetupConfig) -> None:
-        if cfg.equipment != self.config.equipment:
-            if self.busy:
-                raise Busy()
-            old = self._owned()
-            self._use(cfg)
-            kept = {id(r) for r in self._owned()}
-            for r in old:  # switch off anything this setup no longer uses
-                if id(r) not in kept:
-                    r.off()
-        else:
-            self._use(cfg)  # camera id (FTP folder) may have changed
+        self._use_camera(cfg)  # camera id (FTP folder) may have changed
         self.config = cfg
         config.save(self.id, cfg)
 
     def status(self) -> dict:
-        eq = self.config.equipment
+        eq = self.equipment
         equipment = []
-        if eq.camera and isinstance(self.camera, RelayCamera) and self.camera.shutter:
+        if self._camera_relays:
             equipment += [
-                _relay_status(eq.camera, "focus", self.camera.focus),
-                _relay_status(eq.camera, "shutter", self.camera.shutter),
+                _relay_status(eq.camera, "focus", self._camera_relays.focus),
+                _relay_status(eq.camera, "shutter", self._camera_relays.shutter),
             ]
         if self.grow_light:
             equipment.append(_relay_status(eq.grow_light, "grow_light", self.grow_light))
-        equipment += [_relay_status(f, "film_light", r) for f, r in self.film_lights.items()]
+        if self.film_light:
+            equipment.append(_relay_status(eq.film_light, "film_light", self.film_light))
         ftp = timelapse.ftp_server()
         return {
             "id": self.id,
-            "name": self.config.name,
+            "name": self.name,
             "busy": self.busy,
             "camera": {
                 "id": self.camera.id,
                 "device": eq.camera,
+                "label": wiring.label(eq.camera) if eq.camera else None,
                 "ftp": ftp.display(self.camera.ftp_folder) if ftp else None,
             },
             "equipment": equipment,
@@ -274,8 +261,8 @@ class PumpController:
 
 
 class Manager:
-    """Holds every setup and the shared pump, makes sure no two setups use the same
-    equipment, and keeps each camera's JPEGs in step with its FTP folder."""
+    """Holds the fixed setups (config.SETUPS) and the shared pump, and keeps each
+    camera's JPEGs in step with its FTP folder. Setups without equipment aren't run."""
 
     def __init__(self) -> None:
         self.started = time.time()
@@ -293,20 +280,13 @@ class Manager:
         self.rig = build_rig(self.wiring)
         self.pump = PumpController(self.rig.pump)
         self.pump.start()
-        for setup_id, cfg in config.load_all().items():
-            # A hand-edited file could name equipment that's gone or taken: drop just those items.
-            problems = self._equipment_problems(setup_id, cfg.equipment)
-            if problems:
-                for msg in problems.values():
-                    log.warning("[%s] %s, so it was removed from this setup", setup_id, msg)
-                eq = cfg.equipment
-                cfg.equipment = Equipment(
-                    camera=None if eq.camera in problems else eq.camera,
-                    grow_light=None if eq.grow_light in problems else eq.grow_light,
-                    film_lights=[f for f in eq.film_lights if f not in problems],
-                )
-                config.save(setup_id, cfg)
-            self._add(setup_id, cfg)
+        self._check_equipment()
+        for setup_id, setup in config.SETUPS.items():
+            if setup.equipment is None:
+                continue
+            s = SetupController(setup_id, setup.name, setup.equipment, config.load(setup_id), self.rig)
+            self.setups[setup_id] = s
+            s.start()
         self._watch_task = asyncio.create_task(self._watch_loop())
 
     async def stop(self) -> None:
@@ -337,75 +317,37 @@ class Manager:
                     self.ftp_errors[camera] = str(e)
             await asyncio.sleep(WATCH_SECONDS)
 
-    def _add(self, setup_id: str, cfg: SetupConfig) -> SetupController:
-        s = SetupController(setup_id, cfg, self.rig)
-        self.setups[setup_id] = s
-        s.start()
-        return s
-
-    def used_by(self) -> dict[str, str]:
-        """device id -> id of the setup using it."""
-        return {d: s.id for s in self.setups.values() for d in s.config.equipment.ids()}
-
-    def _equipment_problems(self, setup_id: str, eq: Equipment) -> dict[str, str]:
-        """device id -> what's wrong with picking it for this setup (empty if all fine)."""
-        problems: dict[str, str] = {}
-        expected = [(eq.camera, "camera"), (eq.grow_light, "grow_light")] + [(f, "film_light") for f in eq.film_lights]
-        for device, kind in expected:
-            if device is None:
-                continue
-            if self.wiring.kind(device) != kind:
-                problems[device] = f"there is no {kind.replace('_', ' ')} called “{device}” in wiring.json"
-                continue
-            owner = self.used_by().get(device)
-            if owner and owner != setup_id:
-                problems[device] = f"{wiring.label(device)} is already used by “{self.setups[owner].config.name}”"
-        return problems
+    def _check_equipment(self) -> None:
+        """Every piece of equipment in config.SETUPS must be in wiring.json, and used only once."""
+        seen: dict[str, str] = {}
+        for setup_id, setup in config.SETUPS.items():
+            eq = setup.equipment or Equipment()
+            for device, kind in ((eq.camera, "camera"), (eq.grow_light, "grow_light"), (eq.film_light, "film_light")):
+                if device is None:
+                    continue
+                if self.wiring.kind(device) != kind:
+                    raise ValueError(f"{setup_id}: there is no {kind.replace('_', ' ')} called “{device}” in wiring.json")
+                if device in seen:
+                    raise ValueError(f"{device} is used by both {seen[device]} and {setup_id}")
+                seen[device] = setup_id
 
     def get(self, setup_id: str) -> SetupController:
         return self.setups[setup_id]  # KeyError -> 404 in the API
 
-    def create(self, name: str) -> SetupController:
-        cfg = SetupConfig(name=name)  # starts with no equipment, so it can't clash
-        setup_id = config.new_setup_id(name)
-        config.save(setup_id, cfg)
-        return self._add(setup_id, cfg)
-
     def update(self, setup_id: str, cfg: SetupConfig) -> None:
-        s = self.get(setup_id)
-        problems = self._equipment_problems(setup_id, cfg.equipment)
-        if problems:
-            raise EquipmentConflict("; ".join(problems.values()))
-        s.apply_config(cfg)
+        self.get(setup_id).apply_config(cfg)
 
-    async def delete(self, setup_id: str) -> None:
-        s = self.get(setup_id)
-        if s.busy:
-            raise Busy()
-        await s.stop()
-        del self.setups[setup_id]
-        config.delete(setup_id)
-        db.delete_setup(setup_id)  # a new setup with the same name mustn't inherit this history
-
-    def catalog(self) -> list[dict]:
-        """Every piece of wired-up equipment, with its pins and which setup (if any) uses it."""
-        used = self.used_by()
-        out = []
-        for cam, c in self.wiring.cameras.items():
-            out.append({
-                "id": cam, "kind": "camera", "label": wiring.label(cam), "used_by": used.get(cam),
-                "gpio": [c.focus.gpio, c.shutter.gpio], "header_pin": [c.focus.header_pin, c.shutter.header_pin],
-            })
-        for kind, group in (("grow_light", self.wiring.grow_lights), ("film_light", self.wiring.film_lights)):
-            for dev, line in group.items():
-                out.append({
-                    "id": dev, "kind": kind, "label": wiring.label(dev), "used_by": used.get(dev),
-                    "gpio": [line.gpio], "header_pin": [line.header_pin],
-                })
-        p = self.wiring.pump
-        out.append({"id": "pump", "kind": "pump", "label": "Water pump", "used_by": None,
-                    "gpio": [p.gpio], "header_pin": [p.header_pin]})
-        return out
+    def all_setups(self) -> list[dict]:
+        """Every setup, connected or not, with its settings."""
+        return [
+            {
+                "id": setup_id,
+                "name": setup.name,
+                "active": setup_id in self.setups,
+                "config": self.setups[setup_id].config if setup_id in self.setups else None,
+            }
+            for setup_id, setup in config.SETUPS.items()
+        ]
 
     def overview(self) -> dict:
         return {
