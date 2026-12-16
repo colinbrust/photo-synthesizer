@@ -109,3 +109,9 @@ def jpeg_preview(jpeg_id: int):
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/live")
+def live():
+    """View-only timelapse page: safe to share, it can't change anything."""
+    return FileResponse(STATIC / "live.html")

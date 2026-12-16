@@ -41,6 +41,9 @@
     background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--line); }
   h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.02em; }
+  .head-right { display: flex; align-items: center; gap: 10px; }
+  .live-link { font-size: .85rem; font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap; }
+  .live-link:hover { text-decoration: underline; }
   .conn { font-size: .82rem; color: var(--muted); background: var(--panel); border: 1px solid var(--line);
     border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
   .conn::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
@@ -180,7 +183,10 @@
 <body>
 <header>
   <h1>Photo Synthesizer</h1>
-  <span id="conn" class="conn">Connecting…</span>
+  <div class="head-right">
+    <a class="live-link" href="/live" title="View-only timelapse page">Live view</a>
+    <span id="conn" class="conn">Connecting…</span>
+  </div>
 </header>
 <main>
   <nav class="tabs" role="tablist" id="tabs"></nav>

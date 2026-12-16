@@ -55,6 +55,8 @@ The web page has three fixed tabs: **Setup 1**, **Setup 2** and **Setup 3**. Set
 
 ## Photos and the timelapse viewer
 
+**Live view:** `http://<pi-hostname>.local:8000/live` is a view-only page with just the timelapse: the newest photo, playback, and when the next photo is due. It can't change settings or switch anything, so it's the one to share or leave open on a screen. Setups 2 and 3 show there as "coming soon" until they're connected.
+
 Each camera uploads its photos over FTP into a folder named after its **camera id** (the "FTP folder" setting under Photos on the web page), e.g. `ftp://<server>/a7rv/`. Tell the app where the server is in a `.env` file (copy `.env.example`; git ignores `.env`):
 
 ```sh

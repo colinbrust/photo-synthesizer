@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f0c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Timelapse">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%232f6b4a'/><circle cx='50' cy='54' r='22' fill='none' stroke='white' stroke-width='9'/><rect x='30' y='20' width='40' height='14' rx='5' fill='white'/></svg>">
+<title>Timelapse · Photo Synthesizer</title>
+<!-- View-only: this page only reads from the API (GET), it never changes settings or switches anything. -->
+<style>
+  :root {
+    --bg: #0b0f0c; --panel: #151d18; --ink: #e4ede7; --muted: #92a69a; --line: #26332b;
+    --accent: #6fbf8e; --accent-ink: #0f1a13; --on: #f0b93a; --bad: #f08a7e; --radius: 14px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+  main { max-width: 1100px; margin: 0 auto;
+    padding: calc(12px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+  h1 .sub { color: var(--muted); font-weight: 500; }
+
+  /* setup picker */
+  .tabs { display: flex; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .tab { font: inherit; font-weight: 600; font-size: .9rem; border: 0; border-radius: 9px; background: transparent;
+    color: var(--muted); min-height: 38px; padding: 4px 14px; cursor: pointer; line-height: 1.15; }
+  .tab small { display: block; font-size: .68rem; font-weight: 400; }
+  .tab[aria-selected=true] { background: var(--accent); color: var(--accent-ink); }
+  .tab:disabled { opacity: .45; cursor: not-allowed; }
+  @media (max-width: 560px) { .tabs { width: 100%; } .tab { flex: 1; } }
+
+  /* the picture */
+  .stage { position: relative; margin-top: 14px; background: #000; border-radius: var(--radius); overflow: hidden;
+    aspect-ratio: 3 / 2; max-height: 72vh; width: 100%; display: grid; place-items: center; }
+  .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .stage [hidden] { display: none; }
+  .stage .empty { margin: 0; padding: 24px; color: var(--muted); text-align: center; }
+  .caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; display: flex; align-items: end;
+    justify-content: space-between; gap: 10px; font-size: .88rem; color: #fff; pointer-events: none;
+    background: linear-gradient(transparent, rgb(0 0 0 / 65%)); font-variant-numeric: tabular-nums; }
+  .pill { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 3px 10px;
+    border-radius: 999px; background: rgb(0 0 0 / 55%); color: #fff; font-size: .75rem; font-weight: 700; letter-spacing: .06em; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #e5484d; animation: blink 2s infinite; }
+  .pill.shooting::before { background: var(--on); }
+  @keyframes blink { 50% { opacity: .3; } }
+  .stage:fullscreen { border-radius: 0; aspect-ratio: auto; width: 100vw; height: 100vh; }
+
+  /* controls */
+  .controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 12px; margin-top: 12px; }
+  button.ctl { font: inherit; font-weight: 600; min-height: 44px; min-width: 96px; padding: 8px 14px; border-radius: 10px;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer; touch-action: manipulation; }
+  button.ctl.ghost { background: transparent; color: var(--accent); min-width: 44px; }
+  button.ctl:disabled { opacity: .4; cursor: not-allowed; }
+  input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--accent); }
+  #frame { color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; min-width: 7ch; text-align: right; }
+  .options { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+  .options .spacer { flex: 1; }
+  label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .9rem; cursor: pointer; }
+  select { font: inherit; font-size: 16px; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; height: 40px; padding: 0 10px; }
+  label.switch input { -webkit-appearance: none; appearance: none; width: 46px; height: 28px; margin: 0; border-radius: 999px;
+    background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
+  label.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+    background: #fff; transition: transform .15s; }
+  label.switch input:checked { background: var(--accent); }
+  label.switch input:checked::after { transform: translateX(18px); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* facts about the timelapse */
+  .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; }
+  @media (min-width: 720px) { .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .fact { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; min-width: 0; }
+  .fact dt { color: var(--muted); font-size: .78rem; }
+  .fact dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .fact dd small { display: block; color: var(--muted); font-weight: 400; font-size: .8rem; }
+  .note { margin: 12px 0 0; color: var(--muted); font-size: .85rem; }
+  .note.bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Timelapse <span class="sub">· Photo Synthesizer</span></h1>
+    <nav class="tabs" role="tablist" id="tabs"></nav>
+  </header>
+
+  <div class="stage" id="stage">
+    <img id="img" alt="" hidden>
+    <p class="empty" id="empty">Loading…</p>
+    <span class="pill" id="pill" hidden>LIVE</span>
+    <div class="caption" id="caption" hidden><span id="taken"></span><span id="caption-name"></span></div>
+  </div>
+
+  <div class="controls">
+    <button class="ctl" id="play" aria-label="Play">▶ Play</button>
+    <input type="range" id="slider" min="0" max="0" value="0" aria-label="Frame">
+    <span id="frame">0 / 0</span>
+    <div class="options">
+      <label>Speed
+        <select id="fps"><option value="4">4 fps</option><option value="12" selected>12 fps</option><option value="24">24 fps</option></select>
+      </label>
+      <label class="switch">Follow newest <input type="checkbox" id="follow" checked></label>
+      <span class="spacer"></span>
+      <button class="ctl ghost" id="full" aria-label="Full screen" title="Full screen (F)" hidden>⛶</button>
+    </div>
+  </div>
+
+  <dl class="facts">
+    <div class="fact"><dt>Photos</dt><dd id="f-count">–</dd></div>
+    <div class="fact"><dt>Newest</dt><dd id="f-newest">–</dd></div>
+    <div class="fact"><dt>Every</dt><dd id="f-every">–</dd></div>
+    <div class="fact"><dt>Next photo</dt><dd id="f-next">–</dd></div>
+  </dl>
+  <p class="note" id="note" hidden></p>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (iso) => iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–";
+const fmtTime = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: d.getSeconds() ? "2-digit" : undefined });
+const STATUS_EVERY = 5000;   // ms between status checks (new photos)
+const SETUPS_EVERY = 60000;  // ms between re-reading the setups' schedules
+
+let setups = [];      // [{id, name, active, config}]
+let status = null;    // the setup's entry in /api/status
+let current = null;
+
+async function api(path) {
+  const res = await fetch("/api" + path);
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  return res.json();
+}
+
+function note(text, bad = false) {
+  $("note").hidden = !text;
+  $("note").textContent = text || "";
+  $("note").className = "note" + (bad ? " bad" : "");
+}
+
+// ---- setups ----
+function renderTabs() {
+  $("tabs").replaceChildren(...setups.map(({ id, name, active }) => {
+    const b = Object.assign(document.createElement("button"), { className: "tab", role: "tab", textContent: name });
+    b.setAttribute("aria-selected", id === current);
+    if (active) b.onclick = () => select(id);
+    else {
+      b.disabled = true;
+      b.title = "Not connected yet";
+      b.append(Object.assign(document.createElement("small"), { textContent: "coming soon" }));
+    }
+    return b;
+  }));
+}
+
+function select(id) {
+  if (id === current) return;
+  current = id;
+  history.replaceState(null, "", "#" + id);
+  status = null;
+  resetViewer();
+  renderTabs();
+  renderFacts();
+  refreshStatus();
+}
+
+async function loadSetups() {
+  setups = await api("/setups");
+  const active = setups.filter((s) => s.active);
+  if (!active.length) { renderTabs(); $("empty").textContent = "No setup is connected yet."; return; }
+  const want = current || location.hash.slice(1);
+  select(active.some((s) => s.id === want) ? want : active[0].id);
+  renderTabs();
+  renderFacts();
+}
+
+// ---- schedule ----
+const minutesOf = (t) => { const [h, m] = t.split(":"); return +h * 60 + +m; };
+function inWindow(d, start, end) {  // same rule as the app: start <= now < end, may run past midnight
+  const n = d.getHours() * 60 + d.getMinutes(), s = minutesOf(start), e = minutesOf(end);
+  if (s === e) return false;
+  return s < e ? s <= n && n < e : n >= s || n < e;
+}
+
+// When the next photo is due: every N seconds counted from midnight, inside the photo window.
+function nextPhotoAt(p, now) {
+  const every = p.interval_minutes * 60 + (p.interval_seconds || 0);
+  if (!p.enabled || every <= 0) return null;
+  let t = new Date(now.getTime() + 1000);
+  for (let i = 0; i < 6; i++) {
+    const midnight = new Date(t); midnight.setHours(0, 0, 0, 0);
+    const slot = Math.ceil((t - midnight) / 1000 / every) * every;
+    if (slot >= 86400) { t = new Date(midnight); t.setDate(t.getDate() + 1); continue; }
+    const at = new Date(midnight.getTime() + slot * 1000);
+    if (inWindow(at, p.window_start, p.window_end)) return at;
+    const [h, m] = p.window_start.split(":");
+    const opens = new Date(midnight); opens.setHours(+h, +m, 0, 0);
+    if (opens <= at) opens.setDate(opens.getDate() + 1);
+    t = opens;
+  }
+  return null;
+}
+
+function everyText(p) {
+  const m = p.interval_minutes, s = p.interval_seconds || 0;
+  const parts = [];
+  if (m >= 60 && m % 60 === 0 && !s) return m === 60 ? "1 hour" : `${m / 60} hours`;  // e.g. 2 hours
+  if (m) parts.push(`${m} min`);
+  if (s) parts.push(`${s} s`);
+  return parts.join(" ");
+}
+
+function renderFacts() {
+  const setup = setups.find((s) => s.id === current);
+  const p = setup?.config?.photo;
+  $("f-every").textContent = p ? everyText(p) : "–";
+  if (p) $("f-every").append(Object.assign(document.createElement("small"), { textContent: `${p.window_start}–${p.window_end}` }));
+  if (status?.busy === "photo") { $("f-next").textContent = "Taking one now"; return; }
+  const next = p && nextPhotoAt(p, new Date());
+  if (!p) $("f-next").textContent = "–";
+  else if (!p.enabled) $("f-next").textContent = "Paused";
+  else if (!next) $("f-next").textContent = "–";
+  else {
+    const secs = Math.round((next - new Date()) / 1000);
+    $("f-next").textContent = secs < 3600
+      ? `in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
+      : (next.toDateString() === new Date().toDateString() ? "" : "tomorrow ") + fmtTime(next);
+  }
+}
+
+// ---- frames ----
+// Frames are previews of every JPEG in the camera's FTP folder, in the order they arrived.
+// rows counts every JPEG fetched (including any without a preview), to compare with the server's count.
+const tl = { camera: null, frames: [], firstId: null, lastId: 0, rows: 0, key: null, index: 0, playing: false, timer: null, loading: false };
+
+function resetViewer(camera = null) {
+  stopPlaying();
+  Object.assign(tl, { camera, frames: [], firstId: null, lastId: 0, rows: 0, key: null, index: 0 });
+  showFrame(0);
+}
+
+async function loadFrames(setupId, camera, stats, key) {
+  if (tl.loading) return;
+  tl.loading = true;
+  try {
+    // Photos were removed from the folder (e.g. emptied for a new timelapse): start over.
+    if (tl.rows && (stats.first_id !== tl.firstId || stats.count < tl.rows)) resetViewer(camera);
+    const photos = await api(`/setups/${setupId}/jpegs?after=${tl.lastId}`);
+    if (current !== setupId || tl.camera !== camera) return;  // switched setup meanwhile
+    const atEnd = tl.index >= tl.frames.length - 1;
+    for (const p of photos) {
+      if (!tl.rows) tl.firstId = p.id;
+      tl.lastId = p.id;
+      tl.rows++;
+      if (p.preview) tl.frames.push(p);
+    }
+    if (tl.rows < stats.count) { resetViewer(camera); return; }  // out of step: reload on the next check
+    tl.key = key;
+    if ($("follow").checked && atEnd && !tl.playing) tl.index = tl.frames.length - 1;
+    showFrame(tl.index);
+  } catch { /* try again on the next check */ }
+  finally { tl.loading = false; }
+}
+
+function showFrame(i) {
+  const n = tl.frames.length;
+  tl.index = Math.max(0, Math.min(i, n - 1));
+  $("slider").max = Math.max(0, n - 1);
+  $("slider").value = tl.index;
+  $("frame").textContent = n ? `${tl.index + 1} / ${n}` : "0 / 0";
+  $("img").hidden = !n;
+  $("caption").hidden = !n;
+  $("empty").hidden = !!n;
+  if (!n && status) $("empty").textContent = "No photos yet.";
+  $("play").disabled = n < 2;
+  renderPill();
+  if (!n) return;
+  const f = tl.frames[tl.index];
+  const src = `/api/jpegs/${f.id}/preview`;
+  if ($("img").getAttribute("src") !== src) $("img").src = src;
+  const taken = f.modified || f.found_at;
+  $("img").alt = `Photo ${tl.index + 1} of ${n}, taken ${fmt(taken)}`;
+  $("taken").textContent = fmt(taken);
+  $("caption-name").textContent = f.path.split("/").pop();
+}
+
+// "LIVE" while showing the newest photo; "TAKING PHOTO" while the camera is busy.
+function renderPill() {
+  const n = tl.frames.length;
+  const shooting = status?.busy === "photo";
+  const live = n && !tl.playing && tl.index === n - 1 && $("follow").checked;
+  $("pill").hidden = !(shooting || live);
+  $("pill").textContent = shooting ? "TAKING PHOTO" : "LIVE";
+  $("pill").className = "pill" + (shooting ? " shooting" : "");
+}
+
+function stopPlaying() {
+  tl.playing = false;
+  clearTimeout(tl.timer);
+  $("play").textContent = "▶ Play";
+  renderPill();
+}
+
+function step() {
+  if (!tl.playing) return;
+  const next = tl.index + 1 >= tl.frames.length ? 0 : tl.index + 1;
+  // Wait until the next frame has loaded, so playback doesn't flicker on a slow connection.
+  const img = new Image();
+  img.onload = img.onerror = () => {
+    if (!tl.playing) return;
+    showFrame(next);
+    tl.timer = setTimeout(step, 1000 / +$("fps").value);
+  };
+  img.src = `/api/jpegs/${tl.frames[next].id}/preview`;
+}
+
+function togglePlay() {
+  if (tl.frames.length < 2) return;
+  if (tl.playing) return stopPlaying();
+  tl.playing = true;
+  $("play").textContent = "❚❚ Pause";
+  if (tl.index >= tl.frames.length - 1) showFrame(0);  // start over from the first photo
+  step();
+}
+
+$("play").onclick = togglePlay;
+$("slider").oninput = () => { stopPlaying(); showFrame(+$("slider").value); };
+$("follow").onchange = () => {
+  if ($("follow").checked && !tl.playing) showFrame(tl.frames.length - 1);
+  else renderPill();
+};
+
+// Full screen where the browser allows it (not on iPhone).
+if (document.fullscreenEnabled) {
+  $("full").hidden = false;
+  $("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("stage").requestFullscreen();
+}
+
+// Space plays/pauses, arrows step through, F for full screen.
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("select, input") && e.key !== " ") return;
+  if (e.key === " ") { e.preventDefault(); togglePlay(); }
+  else if (e.key === "ArrowLeft") { stopPlaying(); showFrame(tl.index - 1); }
+  else if (e.key === "ArrowRight") { stopPlaying(); showFrame(tl.index + 1); }
+  else if (e.key.toLowerCase() === "f" && !$("full").hidden) $("full").click();
+});
+
+// ---- status ----
+async function refreshStatus() {
+  if (!current) return;
+  let all;
+  try { all = await api("/status"); }
+  catch { note("Can't reach the Photo Synthesizer right now. Retrying…", true); return; }
+  const s = all.setups.find((x) => x.id === current);
+  if (!s) return;
+  status = s;
+  if (tl.camera !== s.camera.id) resetViewer(s.camera.id);
+  const j = s.jpegs;
+  $("f-count").textContent = j.count;
+  $("f-newest").textContent = fmt(j.last_found_at);
+  if (!all.ftp_configured) note("Photos aren't being collected: no FTP server is set up.");
+  else if (s.ftp_error) note("Can't reach the photo server right now, so new photos may be late.", true);
+  else note("");
+  const key = [j.count, j.first_id, j.last_id].join("|");
+  if (key !== tl.key) loadFrames(s.id, s.camera.id, j, key);
+  else showFrame(tl.index);
+  renderFacts();
+}
+
+loadSetups().catch(() => { $("empty").textContent = "Can't reach the Photo Synthesizer."; });
+setInterval(refreshStatus, STATUS_EVERY);
+setInterval(renderFacts, 1000);  // the countdown
+setInterval(() => loadSetups().catch(() => {}), SETUPS_EVERY);
+</script>
+</body>
+</html>
